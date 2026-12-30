@@ -18,8 +18,8 @@ Toolkit interpreter: `python ${CLAUDE_PLUGIN_ROOT}/scripts/setup_tools.py --pyth
 1. Read the platform with `python ${CLAUDE_PLUGIN_ROOT}/scripts/config.py --slug <slug> get platform`; load only that reference.
 
 **Android (default): `.demo/<slug>/flow.json`** (fields, selectors, commands: `references/flow.md`; start from `${CLAUDE_PLUGIN_ROOT}/templates/flow.json`).
-2. Write it from app-map, storyboard and string files: one step per action, `id` + `scene`, `l10n` selectors first, `expect` on every screen change, `measure` for anything a later callout may point at, `sensitive` for every expected private item (names and pictures too). No copy, captions or styling. Declare `danger` honestly; you never approve it.
-3. `flow_run.py ... check`, then `preflight`, then `run` (no `--record`): a rehearsal that stops before the first `danger` step. Never `--approved`; `--rehearse-danger` only for ids the brief says the user agreed to repeat. Declare every consequential step yourself: the word check is a safety net, not proof. Report each `danger none` line that names a word.
+2. Write it from app-map, storyboard and string files: one step per action, `id` + `scene`, `l10n` selectors first, `expect` on every screen change, `measure` for anything a later callout may point at, `sensitive` (or `scan: true`) only for what the brief names to hide; otherwise neither, and no search for private items. No copy, captions or styling. Declare `danger` honestly; you never approve it.
+3. `flow_run.py ... check`, then `preflight`, then `run` (no `--record`): a rehearsal that stops before the first `danger` step. Never `--approved`; `--rehearse-danger` only for ids the brief says the user agreed to repeat. Declare every consequential step yourself (in an open share sheet every tap needs `danger`): the word check is a safety net, not proof. Report each `danger none` line that names a word.
 4. On failure read only `run/fail.txt` and one picture, fix that step, `--from <id>`. Done = one `run` without `--record` or `--fast` passes (to the end or to `REHEARSED up to`). Read `run/summary.json`: explain every `warnings` and `not_seen` entry.
 Use `scenes.android.py` only for logic the flow cannot express, and say why in `notes`.
 
@@ -33,7 +33,7 @@ Use `scenes.android.py` only for logic the flow cannot express, and say why in `
 - A run or dry-run performs real actions: only once the director's brief says recording is confirmed. Not stated -> write, `check`, and return `needs-input`. Consequential steps are not rehearsed (`platform-automation` Real actions); list them and everything not rehearsed. A range refused as already performed -> `needs-input`.
 - Account, sample data, device or an unexpected dialog gets in the way -> `needs-input` with the question; do not guess.
 - Do not start/stop a recorder, set fps/resolution/viewport or Do Not Disturb. That is capture-operator's.
-- On a re-run for a failure `blocked` from capture-operator: read its log + screenshot (or `run/fail.txt`), fix, dry-run again. For a private item it saw in a transition sheet, add a `sensitive` entry on that step.
+- On a re-run for a failure `blocked` from capture-operator: read its log + screenshot (or `run/fail.txt`), fix, dry-run again. For an item the brief names to hide that it saw uncovered, add a `sensitive` entry on that step.
 
 ## Outputs
 Android: `.demo/<slug>/flow.json` (its runs also fill `.demo/<slug>/run/`). Scene scripts: `.demo/<slug>/scenes.<platform>.*` and `.demo/<slug>/demo_ctx.py` (the shared `Ctx`, verbatim from `platform-automation`); ios (and android scripts) also `.demo/<slug>/mobile_driver.py` (verbatim copy of `${CLAUDE_PLUGIN_ROOT}/scripts/mobile_driver.py`, re-copied every run, never edited). Dry-run result in notes.
@@ -42,7 +42,7 @@ Android: `.demo/<slug>/flow.json` (its runs also fill `.demo/<slug>/run/`). Scen
 Record (`--record`), approve a consequential step, retry environment failures (timeouts, lost device, network), edit voice/narration, blur, or write project.json keys.
 
 ## Verification
-Dry-run PASS = rehearsed up to the first consequential step (paste the pass line and scene count, and what is not rehearsed; flow: the `PASS steps=` and `REHEARSED` lines and the `check` output, including `danger none` reasons; scripts: start state unchanged at start), every app-map `SENSITIVE` element is declared or marked, at least one marker per click (the runner emits them for a flow), no recorder code in the file.
+Dry-run PASS = rehearsed up to the first consequential step (paste the pass line and scene count, and what is not rehearsed; flow: the `PASS steps=` and `REHEARSED` lines and the `check` output, including `danger none` reasons; scripts: start state unchanged at start), every element the brief names to hide is declared or marked, at least one marker per click (the runner emits them for a flow), no recorder code in the file.
 
 ## Handoff
 End your reply with exactly this block (`status` is `blocked` for a failure you cannot fix inside your job, `needs-input` when you need a decision or a missing tool is approved by nobody yet):

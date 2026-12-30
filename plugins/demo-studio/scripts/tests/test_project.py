@@ -143,6 +143,15 @@ class CheckBlurTests(unittest.TestCase):
         hull = [_reg(1000, 1300, [80, 100, 170, 540], "a"), _reg(1300, 4000, [80, 100, 170, 40], "b")]
         self.assertTrue(project.check_blur(_proj(marks, hull))["pass"])
 
+    def test_no_blur_key_passes_only_with_nothing_to_hide(self):
+        data = _proj([], [])
+        del data["blur"]
+        self.assertTrue(project.check_blur(data)["pass"])
+        data = _proj([_sens(100, [10, 10, 50, 20])], [])
+        del data["blur"]
+        with self.assertRaises(project.CliError):
+            project.check_blur(data)
+
     def test_sensitive_end_stops_the_requirement(self):
         marks = [_sens(100, [10, 10, 50, 20]), _sens(900, None)]
         self.assertTrue(project.check_blur(_proj(marks, [_reg(100, 900, [10, 10, 50, 20])]))["pass"])

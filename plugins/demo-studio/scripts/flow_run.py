@@ -8,9 +8,11 @@
 
 A run without --record is a rehearsal: it stops before the first consequential step (danger not
 none). Performed consequential ids are kept in run/performed.json; doing one again needs --repeat.
+A failed or interrupted run keeps the last complete result (events.json, sensitive.json, transition
+sheets); what a failed record did finish waits in run/partial.json for --from.
 
 FLOW is .demo/<slug>/flow.json. Outputs: <slug>/run/ (steps.jsonl, NN-<id>.png, sheet.png,
-sensitive.json, summary.json, performed.json, events.json, transitions-NN.png, fail.txt + fail.png) and, with
+sensitive.json, summary.json, performed.json, events.json, partial.json, transitions-NN.png, fail.txt + fail.png) and, with
 --record, <slug>/media/take-N.raw.mp4. Field table: platform-automation/references/flow.md.
 Exit codes: 0 ok, 2 bad flow / usage, 10 step failure, 20 environment / preflight. On 10/20 one JSON
 line goes to stderr: {"error_class","scene","step","detail","screenshot"}.
@@ -36,10 +38,10 @@ import mobile_driver as md  # noqa: E402
 
 ACTIONS = ("tap", "type", "key", "scroll_to", "scroll", "wait", "hold")
 DANGERS = ("send", "pay", "delete", "post", "none")
-TOP_KEYS = {"app", "activity", "strings", "preflight", "start", "steps", "take_max_s"}
+TOP_KEYS = {"app", "activity", "strings", "preflight", "start", "steps", "take_max_s", "public", "scan"}
 STEP_KEYS = {"id", "scene", "do", "target", "scroll", "in", "text", "chunk", "key", "times", "way",
              "part", "expect", "gone", "window", "window_gone", "measure", "sensitive", "empty",
-             "empty_ok", "hold_ms", "no_touch_ms", "timeout_ms", "danger", "why"}
+             "empty_ok", "hold_ms", "no_touch_ms", "timeout_ms", "danger", "why", "public"}
 SEL_KEYS = {"l10n", "args", "text", "id", "cls", "xy", "index", "match"}
 MATCHES = ("auto", "exact", "line", "prefix", "contains")
 # whole words. A safety net, not proof: the author and the user's review of the step list are the control.
@@ -51,7 +53,8 @@ DANGER_WORDS = ("send", "pay", "buy", "order", "checkout", "delete", "remove", "
 SUBMIT_KEYS = {"KEYCODE_ENTER", "KEYCODE_NUMPAD_ENTER", "KEYCODE_DPAD_CENTER", "KEYCODE_SEARCH",
                "KEYCODE_SPACE"}
 SUBMIT_CODES = {66, 160, 23, 84, 62}
-EMPTY_KEY = re.compile(r"empty|no_?result|no_?data", re.I)
+# the second part is case sensitive: chatNoConversations, noBookings, tour_no_reviews (not commonNo, NotFound)
+EMPTY_KEY = re.compile(r"(?i:empty|no_?result|no_?data)|(?:^no|[a-z0-9]No)(?=[A-Z])|(?:^|_)no_")
 SENSITIVE_RE = (
     ("email", r"[\w.+-]+@[\w-]+\.[\w.]*\w"),
     ("amount", r"\d{1,3}(?:[.,]\d{3})+\s?(?:đ|₫|VND)|(?:₫|\$|€|£)\s?\d[\d.,]*"),
@@ -66,8 +69,16 @@ CFR_FPS = 30
 DEFAULT_SHIFT = 0.5    # clip time - (time since recorder start() returned), when unmeasured
 WINDOW_S = 30          # longest stretch after one action that goes into the transition sheets
 CACHE_S = 5.0          # re-dump an unchanged picture after this long
+WATCH_S = 1.5          # read the list this often while a step's screen keeps moving
 MOVED_PX = 12          # channel difference that counts as a changed pixel
 STILL_FRACTION = 0.0015
+# "is it still in the picture": tiles of an item's box, compared with the picture where it was last listed
+TILE_TEXTURE = 6.0     # grey levels (rms, edges removed): a tile with something to recognise
+TILE_BLANK = 1.0       # below this a tile shows nothing now
+SAME_CORR = 0.9        # |correlation|: the same content, also dimmed or inverted (measured: 0.99+, others < 0.55)
+SCREEN_KEPT = 0.3      # share of the screen's tiles that still match while it is the same screen
+# a focused share sheet or app chooser: any tap in it can post or send
+CHOOSER = re.compile(r"mCurrentFocus=.*(?:Chooser|Resolver)")
 
 
 class Usage(Exception):
@@ -236,6 +247,8 @@ def check_flow(flow, base):
     limit = flow.get("take_max_s", TAKE_MAX_S)
     if not isinstance(limit, (int, float)) or not 0 < limit <= 170:
         bad.append("take_max_s must be between 0 and 170")
+    if not isinstance(flow.get("scan", False), bool):
+        bad.append("scan must be true or false")
 
     def sel(where, raw):
         try:
@@ -244,6 +257,20 @@ def check_flow(flow, base):
             bad.append("%s: %s" % (where, e))
             return None
 
+    def public(where, holder):
+        items = _many(holder, "public")
+        for item in items:
+            if not isinstance(item, dict) or set(item) != {"target", "why"} or not str(item.get("why", "")).strip():
+                bad.append("%s: public is a list of {target, why}" % where)
+                continue
+            found = None if isinstance(item["target"], list) else sel("%s.public" % where, item["target"])
+            if isinstance(item["target"], list) or found and not (found.rx or found.id or found.cls):
+                bad.append("%s.public: the target is a selector with text, l10n, id or cls" % where)
+            elif found and found.value and any(
+                    re.search(rx, found.value) for kind, rx in SENSITIVE_RE if kind in ("email", "phone")):
+                bad.append("%s.public: an email or a phone number is never public" % where)
+
+    public("flow", flow)
     for k in sorted(set(pre) - {"first", "files", "gallery_images"}):
         bad.append("preflight: unknown key %r" % k)
     if "first" in pre:
@@ -326,10 +353,17 @@ def check_flow(flow, base):
                     bad.append("%s.measure.%s: a box is [x,y,w,h]" % (sid, name))
             else:
                 sel("%s.measure.%s" % (sid, name), raw)
+        public(sid, s)
         for item in _many(s, "sensitive"):
-            if not isinstance(item, dict) or set(item) != {"label", "target"} or not item.get("label"):
-                bad.append("%s: sensitive is a list of {label, target}" % sid)
-            elif isinstance(item["target"], list):
+            if not isinstance(item, dict) or set(item) - {"part"} != {"label", "target"} or not item.get("label"):
+                bad.append("%s: sensitive is a list of {label, target, part?}" % sid)
+                continue
+            part = item.get("part")
+            if part is not None and (isinstance(item["target"], list) or not _numbers(part, 4) or not (
+                    part[0] >= 0 and part[1] >= 0 and part[2] > 0 and part[3] > 0
+                    and part[0] + part[2] <= 1 and part[1] + part[3] <= 1)):
+                bad.append("%s.sensitive: part is [x,y,w,h] as fractions (0..1) of a selector's element" % sid)
+            if isinstance(item["target"], list):
                 if not _numbers(item["target"], 4):
                     bad.append("%s.sensitive: a box is [x,y,w,h]" % sid)
             else:
@@ -376,6 +410,117 @@ def moved(a, b):
     n = sum(1 for r, s, g, h, x, y in zip(a[0], b[0], a[1], b[1], a[2], b[2])
             if abs(r - s) > MOVED_PX or abs(g - h) > MOVED_PX or abs(x - y) > MOVED_PX)
     return n / max(1, len(a[0]))
+
+
+def _residual(rows):
+    """(values, rms) of a tile of grey rows minus its row and column means: a card edge or a divider
+    (purely horizontal or vertical) vanishes, glyphs and pictures stay."""
+    n = len(rows[0])
+    rm = [sum(r) / n for r in rows]
+    cm = [sum(c) / len(rows) for c in zip(*rows)]
+    mean = sum(rm) / len(rm)
+    values = [v - a - b + mean for r, a in zip(rows, rm) for v, b in zip(r, cm)]
+    return values, (sum(v * v for v in values) / len(values)) ** 0.5
+
+
+def _tiles(ref, cur, box):
+    """(correlation or None if the tile is blank now) for every textured tile of `ref` inside `box`.
+    Green channel of two raw `screencap`s of one size."""
+    w = struct.unpack_from("<I", ref)[0]
+    size = max(16, w // 15)
+    step = max(1, size // 24)
+    x, y, bw, bh = box
+    offs = [len(raw) - w * struct.unpack_from("<I", raw, 4)[0] * 4 for raw in (ref, cur)]
+    nx, ny = max(1, round(bw / size)), max(1, round(bh / size))
+    for j in range(ny):
+        for i in range(nx):
+            x0, x1 = x + bw * i // nx, x + bw * (i + 1) // nx
+            y0, y1 = y + bh * j // ny, y + bh * (j + 1) // ny
+            a, b = ([bytes(raw[off + (r * w + x0) * 4 + 1:off + (r * w + x1) * 4:4 * step])
+                     for r in range(y0, y1, step)] for raw, off in zip((ref, cur), offs))
+            va, sa = _residual(a)
+            if sa < TILE_TEXTURE:
+                continue
+            vb, sb = _residual(b)
+            yield None if sb < TILE_BLANK else abs(sum(p * q for p, q in zip(va, vb))) / (sa * sb * len(va))
+
+
+SEEN, KEPT, GONE = 2, 1, 0
+
+
+SEEN, KEPT, GONE = 2, 1, 0
+
+
+def recognised(ref, cur, box):
+    """Is some textured tile of `box` in `ref` still to be seen in `cur`?"""
+    return ref[:8] == cur[:8] and any(r is not None and r >= SAME_CORR for r in _tiles(ref, cur, box))
+
+
+def still_there(ref, cur, box):
+    """Is what `box` showed in `ref` still in `cur`? SEEN (a tile still matches, also under a scrim or
+    with inverted colours), KEPT (nothing to decide by, and it is still the same screen), GONE."""
+    if ref == cur:
+        return SEEN
+    if ref[:8] != cur[:8]:
+        return GONE
+    textured = changed = 0
+    for r in _tiles(ref, cur, box):
+        if r is not None and r >= SAME_CORR:
+            return SEEN
+        textured += 1
+        changed += r is not None
+    if textured and changed * 2 >= textured:
+        return GONE
+    w, h = struct.unpack_from("<II", ref)
+    screen = list(_tiles(ref, cur, [0, h // 40, w, h - h // 40]))
+    if screen:
+        same = sum(1 for r in screen if r is not None and r >= SAME_CORR)
+        return KEPT if same >= SCREEN_KEPT * len(screen) else GONE
+    return KEPT if moved(sample(ref, h // 40), sample(cur, h // 40)) <= 0.6 else GONE
+
+
+def new_picture(a, b, cw, ch):
+    """Do two rgb24 cells of cw x ch differ by more than a blinking cursor? A change inside one
+    caret-sized box is not a new picture; a line of text is wider."""
+    if a == b:
+        return False
+    max_w, max_h = max(3, cw // 60), ch // 16
+    x0, y0, x1, y1, row = cw, ch, -1, -1, cw * 3
+    for y in range(ch):
+        ra, rb = a[y * row:(y + 1) * row], b[y * row:(y + 1) * row]
+        if ra == rb:
+            continue
+        xs = [i // 3 for i, (p, q) in enumerate(zip(ra, rb)) if abs(p - q) > 24]
+        if not xs:
+            continue
+        x0, x1, y0, y1 = min(x0, xs[0]), max(x1, xs[-1]), min(y0, y), y
+        if x1 - x0 >= max_w or y1 - y0 >= max_h:
+            return True
+    return False
+
+
+def cell_label(name, at, cw):
+    """"<step> +1.2s" that fits a sheet cell: the step id is cut, never the time."""
+    time_ = " %+.1fs" % at
+    return name[:max(0, cw // 12 - len(time_))] + time_
+
+
+def _holds(a, b):
+    """Is box `b` wholly inside box `a`?"""
+    return a[0] <= b[0] and a[1] <= b[1] and b[0] + b[2] <= a[0] + a[2] and b[1] + b[3] <= a[1] + a[3]
+
+
+def check_markers(markers):
+    """Every marker lies inside its scene and each track goes forward in time, else EnvError."""
+    end = {m["scene"]: m["t"] for m in markers if m["type"] == "scene_end"}
+    last = {}
+    for m in markers:
+        key = (m["scene"], m["type"], m["label"])
+        if not (0 <= m["t"] <= end.get(m["scene"], -1) and m["t"] >= last.get(key, 0)):
+            raise md.EnvError("a %s marker of scene %s has a wrong time (%d ms, scene ends at %s): a runner "
+                              "bug; this run's events are not written"
+                              % (m["type"], m["scene"], m["t"], end.get(m["scene"])))
+        last[key] = m["t"]
 
 
 def write_png(path, w, h, rgb):
@@ -625,14 +770,17 @@ class AdbRecorder:
 # ---------------------------------------------------------------------------
 class Sensitive:
     """Follows items over element dumps. A marker starts at the action that led to the screen and ends
-    only at a dump where the item is gone; `emit(t_ms, label, bbox)` is called while a scene records."""
+    only when the item is neither listed nor in the picture any more (a sheet or a dialog takes the
+    page out of the list while it stays readable); `emit(t_ms, label, bbox)` is called while a scene
+    records."""
 
-    def __init__(self, frame, clock):
-        self.frame, self.clock = frame, clock
+    def __init__(self, frame, clock, scan=False):
+        self.frame, self.clock, self.scan = frame, clock, scan
         self.items, self.found, self.expected, self.rects, self.seen = {}, [], [], {}, set()
         self.names, self.carried, self.offscreen = {}, set(), {}
         self.emit, self.t0, self.acted, self.way, self.kinds = None, 0, 0, None, {}
         self.read = 0  # clock of the last element list
+        self.public = []  # (where, why, Sel): amounts and codes on these elements are not marked
 
     def clamp(self, box):
         w, h = self.frame
@@ -642,7 +790,7 @@ class Sensitive:
 
     def name(self, item):
         """Marker label: the same label on another target is another track (name, name#2)."""
-        key = (item["label"], json.dumps(item["target"], sort_keys=True))
+        key = (item["label"], json.dumps([item["target"], item.get("part")], sort_keys=True))
         if key not in self.names:
             n = sum(1 for label, _ in self.names if label == item["label"])
             self.names[key] = item["label"] + ("#%d" % (n + 1) if n else "")
@@ -674,8 +822,8 @@ class Sensitive:
     def scene(self, emit, t0):
         self.emit, self.t0, self.acted, self.way, self.read = emit, t0, t0, None, t0
         for it in self.items.values():
+            it["t"] = 0  # times are per scene, also for an item that is away right now
             if it["box"] and emit:
-                it["t"] = 0
                 emit(0, it["label"], it["box"])
 
     def _ms(self, t):
@@ -687,19 +835,33 @@ class Sensitive:
         for label, box in self.rects.items():
             key = ("rect", label)
             now[key] = ("expected", label, self.clamp(box), None, key, None)
-        for (_, _, name), sel in zip(self.expected, sels):
+        narrow = {}  # id(element) -> the declared part of it, for the automatic hits too
+        for (item, _, name), sel in zip(self.expected, sels):
             for i, e in enumerate(sel.every(els)):
                 label = name + (" %d" % (i + 1) if i else "")
-                now[("sel", label)] = ("expected", label, self.clamp(e.rect), None, ("sel", name),
+                box = list(e.rect)
+                if item.get("part"):
+                    x, y, w, h = e.rect
+                    px, py, pw, ph = item["part"]
+                    box = [x + round(px * w), y + round(py * h), round(pw * w), round(ph * h)]
+                    old = narrow.get(id(e), box)  # several parts of one element: their hull
+                    x, y = min(old[0], box[0]), min(old[1], box[1])
+                    narrow[id(e)] = [x, y, max(old[0] + old[2], box[0] + box[2]) - x,
+                                     max(old[1] + old[3], box[1] + box[3]) - y]
+                now[("sel", label)] = ("expected", label, self.clamp(box), None, ("sel", name),
                                        (e.label, e.text))
                 self.seen.add(name)
-        for e in els:
+        public = {id(e) for _, _, sel in self.public for e in sel.every(els)}
+        for e in els if self.scan else ():
             blob = e.label if e.label == e.text else e.label + "\n" + e.text
             for kind, rx in SENSITIVE_RE:
                 for m in re.finditer(rx, blob):
                     n = count[m.group(0)] = count.get(m.group(0), 0) + 1
                     key = (kind, m.group(0), n)
-                    now[key] = (kind, None, self.clamp(e.rect), m.group(0), key, None)
+                    if not (kind in ("amount", "code") and id(e) in public):  # never an email or a phone
+                        # a declared part never narrows an email or a phone: the whole element
+                        box = narrow.get(id(e), e.rect) if kind in ("amount", "code") else e.rect
+                        now[key] = (kind, None, self.clamp(box), m.group(0), key, None)
                 blob = re.sub(rx, " ", blob)
         return now
 
@@ -711,8 +873,42 @@ class Sensitive:
         b = max(b[axis] + b[axis + 2] for b in boxes)
         return [a, 0, b - a, fh] if axis == 0 else [0, a, fw, b - a]
 
-    def observe(self, els, sels, step_id):
+    def _in_picture(self, now, shot):
+        """Add to `now` the items the list lost but the picture still shows."""
+        checked = {}
+
+        def there(it):
+            key = (id(it["ref"]), tuple(it["box"]), it["fixed"])
+            if key not in checked:
+                # a fixed box belongs to its steps: it outlives them only on something recognised
+                checked[key] = (SEEN if recognised(it["ref"], shot, it["box"]) else GONE) if it["fixed"] \
+                    else still_there(it["ref"], shot, it["box"])
+            return checked[key]
+
+        for key, it in list(self.items.items()):
+            box = it["box"]
+            if not box or it["ref"] is None:
+                continue
+            if key not in now:
+                behind = key[0] == "behind" and any(v[2] == box for v in now.values())
+                if not behind and there(it):
+                    now[key] = (it["kind"], it["label"], box, None, it["group"], it["text"])
+            elif now[key][2] and not _holds(now[key][2], box) and there(it) == SEEN:
+                # listed somewhere else (the sheet shows it too, however it was opened) while the old
+                # place still shows it
+                new = ("behind", key, tuple(box))
+                if new not in self.items:
+                    n = sum(1 for k in self.items if k[0] == "behind" and k[1] == key)
+                    self.items[new] = dict(it, label=it["label"] + " behind" + (" %d" % (n + 1) if n else ""),
+                                           box=None, group=new, text=None)
+                self.items[new]["ref"] = it["ref"]  # every time: an ended entry has none
+                now[new] = (it["kind"], self.items[new]["label"], box, None, new, None)
+
+    def observe(self, els, sels, step_id, shot=None):
         now = self._visible(els, sels)
+        listed = set(now)
+        if shot is not None:
+            self._in_picture(now, shot)
         ta, t = self._ms(self.acted), self._ms(self.clock())
         prev, self.read = self._ms(self.read), self.clock()
         for key, (kind, label, box, value, group, text) in now.items():
@@ -721,7 +917,8 @@ class Sensitive:
             if label is None:
                 self.kinds[kind] = self.kinds.get(kind, 0) + 1
                 label = "%s %d" % (kind, self.kinds[kind])
-            self.items[key] = {"label": label, "box": None, "t": 0, "group": group, "text": None}
+            self.items[key] = {"label": label, "box": None, "t": 0, "group": group, "text": None,
+                               "kind": kind, "ref": None, "fixed": key[0] == "rect"}
             entry = {"step": step_id, "kind": kind, "label": label, "bbox": box}
             if value:
                 entry["value"] = value[:2] + "***" + value[-2:]
@@ -764,6 +961,10 @@ class Sensitive:
                     it["t"] = max(ta if box else t, it["t"])
                     self.emit(it["t"], it["label"], box)
             it["box"], it["text"] = box, text if box else None
+            if not box:
+                it["ref"] = None
+            elif key in listed:  # a kept item keeps the picture it was last listed in
+                it["ref"] = shot
 
     def not_seen(self):
         return ([(name, sid) for _, sid, name in self.expected
@@ -786,8 +987,14 @@ class Run:
         self.typed = [s["text"] for s, _ in self.steps if s.get("do") == "type"]
         self.empty_keys = [(k, Sel({"l10n": k}, strings)) for k, v in strings.items()
                            if EMPTY_KEY.search(k) and re.search(r"\w", re.sub(r"\{.*\}", "", v))]
+        # hiding is opt-in: with nothing declared and no `scan` there is nothing to search for
+        self.scan = flow.get("scan") is True
+        self.hiding = self.scan or any(_many(s, "sensitive") for s, _ in self.steps)
         self.time = {"dump": 0.0, "settle": 0.0, "hold": 0.0}
         self.cache = None  # (elements, picture sample, clock) since the last action
+        self.raw = None    # the last screencap
+        self.complete = False  # the result on disk is a complete one: a failure must not touch it
+        self.stale = []        # scenes of the earlier result whose markers are wrong
         self.last = []
         self.frame_w = self.frame_h = 0
         self.step, self.step_id, self.screen_step = None, "preflight", "preflight"
@@ -834,12 +1041,13 @@ class Run:
         return Sel(raw, self.strings)
 
     def picture(self):
-        raw = self.d._adb("exec-out", "screencap", binary=True)
+        raw = self.raw = self.d._adb("exec-out", "screencap", binary=True)
         return sample(raw, self.frame_h // 40)  # status bar strip: clock and icons
 
     def els(self):
         """Element list; the last dump is reused while nothing was done and the picture is the same."""
         shot = self.picture()
+        raw = self.raw
         c = self.cache
         if c and c[1] == shot and self.clock() - c[2] < CACHE_S:
             els = c[0]
@@ -857,7 +1065,8 @@ class Run:
             self.cache = (els, shot, self.clock())
         self.last = els
         if self.sens:
-            self.sens.observe(els, [self.sel(i["target"]) for i, _, _ in self.sens.expected], self.screen_step)
+            self.sens.observe(els, [self.sel(i["target"]) for i, _, _ in self.sens.expected], self.screen_step,
+                              raw)
         return els
 
     def load_performed(self):
@@ -901,25 +1110,37 @@ class Run:
         call()
         after = self.clock()
         if self.take:
-            self.take["actions"].append({"step": self.step_id, "kind": kind, "t": after,
+            # a swipe and typing move the screen while they run: their pictures start with them
+            at = before if kind in ("swipe", "type") else after
+            self.take["actions"].append({"step": self.step_id, "kind": kind, "t": at,
                                          "scene": self.scene["id"] if self.scene else None})
             self.put({"event": "action", "step": self.step_id, "kind": kind,
-                      "nominal": round(after - self.take["zero"], 3)})
+                      "nominal": round(at - self.take["zero"], 3)})
         return before, after
 
-    def settle(self, timeout=8.0):
-        """Still = two frames in a row where under 0.15% changed (a blinking cursor passes)."""
-        start = self.clock()
+    def settle(self, timeout=8.0, watch=False):
+        """Still = two frames in a row where under 0.15% changed (a blinking cursor passes). With
+        `watch` the list is also read as soon as the picture moves and every WATCH_S while it does, so
+        an item shown on a long loading screen is marked. Reads do not count against `timeout`."""
+        start, read, due = self.clock(), 0.0, self.clock()
         prev, calm, result = self.picture(), 0, None
-        while self.clock() - start < timeout:
+        while self.clock() - start - read < timeout:
             self.sleep(0.1)
             cur = self.picture()
             calm = calm + 1 if moved(prev, cur) < STILL_FRACTION else 0
             prev = cur
             if calm >= 2:
-                result = round(self.clock() - start, 2)
+                result = round(self.clock() - start - read, 2)
                 break
-        self.time["settle"] += self.clock() - start
+            if watch and not calm and self.clock() >= due:
+                before = self.clock()
+                try:
+                    self.els()
+                except md.EnvError:
+                    pass  # no list while it animates; the read after it must work
+                due = self.clock() + WATCH_S
+                read += self.clock() - before
+        self.time["settle"] += self.clock() - start - read
         return result
 
     def covered(self, el, els):
@@ -1006,12 +1227,18 @@ class Run:
                      "path": os.path.join(self.tmp, "take-%d.raw.mp4" % n)}
         self.takes.append(self.take)
 
-    def keep_aborted(self):
+    def remove(self, name):
+        try:
+            os.remove(os.path.join(self.out, name))
+        except FileNotFoundError:
+            pass
+
+    def keep_aborted(self, put=shutil.move):
         """The run did not finish: keep what was pulled from the device."""
         for take in self.takes:
             if os.path.exists(take["path"]):
                 name = "aborted-%d.mp4" % take["n"]
-                shutil.move(take["path"], os.path.join(self.out, name))
+                put(take["path"], os.path.join(self.out, name))
                 print("interrupted: the partial recording is kept at run/%s (not in events.json)" % name,
                       file=sys.stderr)
 
@@ -1034,6 +1261,9 @@ class Run:
             return
         self.within_limit()
         self.scene["t1"] = self.clock()
+        last = max((m["t"] for m in self.scene["markers"]), default=0)
+        if last == int(round((self.scene["t1"] - self.scene["t0"]) * 1000)) + 1:
+            self.scene["t1"] = self.scene["t0"] + last / 1000  # "gone" is stamped 1 ms after a sweep
         self.mark("scene_end", self.scene["t1"], None, "")
         self.done.append(self.scene)
         self.scene = None
@@ -1079,12 +1309,16 @@ class Run:
         declared = s.get("danger")
         if declared not in (None, "none"):
             return None
+        chooser = CHOOSER.search(self.d._shell("dumpsys window | grep mCurrentFocus; true"))
+        choices = "(%s; none needs a why)" % "|".join(DANGERS)
+        if chooser and declared is None:
+            raise md.StepError("danger: a share sheet is open, where any tap can post or send: declare "
+                               "danger %s" % choices)
         reach, own = self.under_tap(target, els)
         word = danger_word(*(v for e in reach
                              for v in (e.label, "" if e.cls == "EditText" else e.text, e.short_id)))
         if declared == "none":
-            return word
-        choices = "(%s; none needs a why)" % "|".join(DANGERS)
+            return word or ("share sheet" if chooser else None)
         if word:
             raise md.StepError("danger: the element to tap says %r and the step declares no danger %s"
                                % (word, choices))
@@ -1097,6 +1331,7 @@ class Run:
         self.step, self.step_id = s, s["id"]
         limit = s.get("timeout_ms", 10000) / 1000
         row = {"step": s["id"], "scene": s.get("scene"), "do": s["do"]}
+        self.declare_public(s["id"], s)
         self.sens.declare(s)
         for name, sid in self.sens.offscreen.items():
             if sid == s["id"] and not any(w["step"] == sid and name in w["key"] for w in self.warnings):
@@ -1125,7 +1360,8 @@ class Run:
             before, _ = self.act("type", typing)
             self.mark("key", before, field.bbox if field else None, "typed %d chars" % len(text))
         elif s["do"] == "key":
-            self.els()
+            if self.hiding:
+                self.els()
             for _ in range(s.get("times", 1)):
                 _, after = self.act("key", lambda: self.d.key(s["key"]))
                 self.mark("key", after, None, s["key"])
@@ -1150,8 +1386,9 @@ class Run:
             cmd = "dumpsys window windows | grep -E 'Window #'"
             self.poll(lambda: s["window_gone"] not in self.d._shell(cmd), started, limit,
                       "window %s still there" % s["window_gone"], 0.3)
-        row["settle_s"] = self.settle()
-        els = self.els()
+        row["settle_s"] = self.settle(watch=self.hiding)
+        checks = s.get("empty") or s.get("measure") or (self.empty_keys and not s.get("empty_ok"))
+        els = self.els() if checks or self.hiding else []
         for raw in _many(s, "empty"):
             sel = self.sel(raw)
             if sel.hits(els)[0]:
@@ -1178,13 +1415,20 @@ class Run:
             start = self.clock()
             self.sleep(s.get("hold_ms", HOLD_MS) / 1000)
             self.time["hold"] += self.clock() - start
-        self.els()  # content that arrived after the screen first looked still
+        if self.hiding:
+            self.els()  # content that arrived after the screen first looked still
         self.within_limit()
         self.put(row)
         notes = " [%s]" % row["match"] if row.get("match") not in (None, "exact") else ""
         notes += " scrolls=%d" % row["scrolls"] if row.get("scrolls") else ""
         notes += " NEVER_STILL" if row["settle_s"] is None else ""
         print("ok %02d %s%s" % (n, s["id"], notes))
+
+    def declare_public(self, where, holder):
+        """Public data is followed from the step that declares it, like a sensitive selector."""
+        for item in _many(holder, "public"):
+            if not any(w == where and y == item["why"] for w, y, _ in self.sens.public):
+                self.sens.public.append((where, item["why"], self.sel(item["target"])))
 
     # -- preflight -----------------------------------------------------------------
     def connect(self):
@@ -1241,20 +1485,19 @@ class Run:
         return i, j
 
     def prepare_output(self, chosen):
-        """Drop what this run replaces; keep the rest of an earlier run."""
+        """Drop only this run's scratch files; the earlier result stays until finish() replaces it."""
         os.makedirs(self.out, exist_ok=True)
         if self.a.record:
             os.makedirs(self.media, exist_ok=True)
         shutil.rmtree(self.tmp, ignore_errors=True)
         os.makedirs(self.tmp)
-        rerun_ids = {s["id"] for s, _ in chosen}
-        rerun_scenes = {s["scene"] for s, on in chosen if on}
-        fresh = not (self.a.frm or self.a.to)  # a partial run keeps the rest of an earlier one
-        keep_ids = set() if fresh else set(self.ids) - rerun_ids
+        self.rerun_ids = {s["id"] for s, _ in chosen}
+        self.rerun_scenes = {s["scene"] for s, on in chosen if on}
+        self.fresh = not (self.a.frm or self.a.to)  # a partial run keeps the rest of an earlier one
+        keep_ids = set() if self.fresh else set(self.ids) - self.rerun_ids
         for name in os.listdir(self.out):
             step_png = re.fullmatch(r"\d+-(.+)\.png", name)
-            if (name in ("fail.txt", "fail.png", "sheet.png") or step_png and step_png.group(1) not in keep_ids
-                    or fresh and self.a.record and (name == "events.json" or name.startswith("transitions-"))):
+            if name in ("fail.txt", "fail.png") or step_png and step_png.group(1) not in keep_ids:
                 os.remove(os.path.join(self.out, name))
         log = os.path.join(self.out, "steps.jsonl")
         kept = []
@@ -1262,26 +1505,26 @@ class Run:
             with open(log, encoding="utf-8") as fh:
                 for line in fh:
                     row = json.loads(line)
-                    if row.get("step") in keep_ids or (not fresh and row.get("event") == "take"):
+                    if row.get("step") in keep_ids or (not self.fresh and row.get("event") == "take"):
                         kept.append(line)
         with open(log, "w", encoding="utf-8") as fh:
             fh.writelines(kept)
         old = self.load_json("summary.json", {})
-        sheets = old.get("sheets", [])
-        if self.a.record:
-            gone = [x for x in sheets if fresh or x["scene"] in rerun_scenes]
-            for x in gone:
-                path = os.path.join(self.dir, x["file"])
-                if os.path.exists(path):
-                    os.remove(path)
-            sheets = [x for x in sheets if x not in gone]
-        self.old_sheets = [x for x in sheets if os.path.exists(os.path.join(self.dir, x["file"]))]
-        self.old_found = [x for x in self.load_json("sensitive.json", []) if x["step"] in keep_ids]
-        self.old_warnings = [x for x in old.get("warnings", []) if x["step"] in keep_ids]
-        self.old_not_seen = [x for x in old.get("not_seen_at", []) if x[1] in keep_ids]
-        self.old_danger_none = [x for x in old.get("danger_none", []) if x["step"] in keep_ids]
-        self.old_events = {} if fresh else self.load_json("events.json", {})
-        self.rerun_scenes = rerun_scenes
+        self.committed = {
+            "events": self.load_json("events.json", {}), "sheets": self.on_disk(old.get("sheets", [])),
+            "found": self.load_json("sensitive.json", []), "warnings": old.get("warnings", []),
+            "not_seen_at": old.get("not_seen_at", []), "danger_none": old.get("danger_none", [])}
+        self.complete = bool(self.committed["events"].get("clips")) and old.get(
+            "complete", bool(old.get("ok")) and not old.get("missing_scenes"))
+        # until finish() says otherwise this run is not ok, whatever stops it (kill -9 too)
+        self.dump_json("summary.json", dict(old, ok=False, running=True, sheet=None,
+                                            complete=bool(self.complete)))
+        # --from / --to after a failed record build on what that run did finish
+        partial = self.load_json("partial.json", None) if self.a.record and not self.fresh else None
+        self.base = dict(partial, sheets=self.on_disk(partial["sheets"])) if partial else self.committed
+
+    def on_disk(self, sheets):
+        return [x for x in sheets if os.path.exists(os.path.join(self.dir, x["file"]))]
 
     def run(self):
         first, last = self.select()
@@ -1312,18 +1555,23 @@ class Run:
             self.fail_line("environment", "preflight", None, "neither ffmpeg nor ffprobe found", None)
             return 20
         self.prepare_output(chosen)
+        for where, item in [("flow", x) for x in _many(self.f, "public")] + [
+                (s["id"], x) for s, _ in chosen for x in _many(s, "public")]:
+            print(public_line(where, item))
         self.log = open(os.path.join(self.out, "steps.jsonl"), "a", encoding="utf-8")
-        start, code, finished = self.clock(), 0, False
+        start, code, finished, interrupted = self.clock(), 0, False, False
         try:
             try:
                 self.connect()
-                self.sens = Sensitive((self.frame_w, self.frame_h), self.clock)
+                self.sens = Sensitive((self.frame_w, self.frame_h), self.clock, self.scan)
+                self.declare_public("flow", self.f)
                 if self.rec is None:
                     self.rec = AdbRecorder(self.d, self.sleep)
                 if hasattr(self.rec, "cleanup"):
                     self.rec.cleanup(self.out)  # left over from a run that was killed
                 if self.a.frm:
                     for s, _ in self.steps[:first]:
+                        self.declare_public(s["id"], s)
                         self.sens.declare(s, boxes=False)
                     self.screen_step = chosen[0][0]["id"] if chosen else "preflight"
                 else:
@@ -1335,18 +1583,24 @@ class Run:
                     if self.a.record and on_camera and (not self.scene or self.scene["id"] != s["scene"]):
                         self.scene_end()
                         self.scene_start(s["scene"])
+                        self.declare_public(s["id"], s)
                         self.sens.declare(s)
-                        self.els()  # what is already visible starts at t=0
+                        if self.hiding:
+                            self.els()  # what is already visible starts at t=0
                     self.do(s, n, on_camera)
                 self.scene_end()
             except md.DriverError as e:
                 code = self.failed(e)
+            except KeyboardInterrupt:
+                code, interrupted = 130, True
             finally:
                 self.scene = None
                 try:
                     self.take_stop()
                 except md.DriverError as e:
                     code = code or self.failed(e)
+            if interrupted:
+                self.keep_aborted(shutil.copy)  # the unfinished scene; finished ones are kept like a failure's
             code = self.finish(code, chosen, self.clock() - start)
             finished = True
         finally:
@@ -1359,6 +1613,8 @@ class Run:
                     pass
             self.log.close()
             shutil.rmtree(self.tmp, ignore_errors=True)
+        if interrupted:
+            raise KeyboardInterrupt
         return code
 
     def fail_line(self, error_class, step, scene, detail, screenshot):
@@ -1448,12 +1704,21 @@ class Run:
         take.update(rel=rel, file=path, info=info, shift=shift, confidence=confidence)
         self.put({"event": "take", "n": take["n"], "file": rel, "shift_s": shift, "confidence": confidence})
 
-    def events(self):
-        keep = {s["scene"] for s in self.f["steps"]} - self.rerun_scenes
-        clips = {k: v for k, v in (self.old_events.get("clips") or {}).items()
+    def events(self, old, replaced):
+        """This run's scenes over `old`, whose `replaced` scenes are dropped."""
+        keep = {s["scene"] for s in self.f["steps"]} - replaced
+        clips = {k: v for k, v in (old.get("clips") or {}).items()
                  if k in keep and os.path.exists(os.path.join(self.dir, v["file"]))}
-        markers = [m for m in self.old_events.get("markers") or [] if m["scene"] in clips]
-        space = self.old_events.get("bbox_space")
+        markers = []
+        for scene in list(clips):
+            kept = [m for m in old.get("markers") or [] if m["scene"] == scene]
+            try:
+                check_markers(kept)
+                markers += kept
+            except md.EnvError:
+                self.stale.append(scene)
+                del clips[scene]
+        space = old.get("bbox_space")
         for scene in self.done:
             take = scene["take"]
             info = take.get("info")
@@ -1473,6 +1738,7 @@ class Run:
                 if m["bbox"] and scale != 1.0:
                     m = dict(m, bbox=[round(v * scale) for v in m["bbox"]])
                 markers.append(m)
+        check_markers(markers)
         markers.sort(key=lambda m: (m["scene"], m["t"]))  # stable: same-time markers keep their order
         return {"schema": 1, "platform": "android",
                 "bbox_space": space or {"unit": "px", "frame": [self.frame_w, self.frame_h], "scale": 1.0,
@@ -1502,8 +1768,8 @@ class Run:
                 prev = None
                 frames = self.video.frames(take["file"], begin, max(0.6, min(WINDOW_S, length)), 5, cw, ch, "rgb24")
                 for i, frame in enumerate(frames):
-                    if prev is None or frame != prev and any(abs(x - y) > 24 for x, y in zip(frame, prev)):
-                        cells.append(("%s %+.1fs" % (name, round(begin + i / 5 - at, 1) + 0.0), frame))
+                    if prev is None or new_picture(prev, frame, cw, ch):
+                        cells.append((cell_label(name, round(begin + i / 5 - at, 1) + 0.0, cw), frame))
                         prev = frame
             for i in range(0, len(cells), cols * rows):
                 n += 1
@@ -1530,6 +1796,30 @@ class Run:
         write_sheet(os.path.join(self.out, "sheet.png"), cells, cw, ch, cols)
         return "run/sheet.png"
 
+    def state(self, events, sheets, guarded):
+        """The result on disk once this run is added: what it re-ran replaces the old entries. With
+        `guarded` (a failure over a complete result) only its finished scenes replace anything."""
+        if guarded:
+            scenes = {s["id"] for s in self.done}
+            ids = {s["id"] for s, on in self.steps if on and s["scene"] in scenes}
+            base = self.base
+        else:
+            scenes, ids = self.rerun_scenes, self.rerun_ids
+            base = {} if self.fresh else self.base
+        keep = set(self.ids) - ids
+        found = [x for x in base.get("found", []) if x["step"] in keep]
+        seen = self.sens.seen if self.sens else set()
+        not_seen = [x for x in base.get("not_seen_at", []) if x[1] in keep and x[0] not in seen]
+        old_sheets = self.base.get("sheets", [])
+        if self.a.record:
+            old_sheets = [x for x in base.get("sheets", []) if x["scene"] not in scenes]
+        return {
+            "events": events, "sheets": old_sheets + sheets,
+            "found": found + (self.sens.found if self.sens else []),
+            "warnings": [x for x in base.get("warnings", []) if x["step"] in keep] + self.warnings,
+            "not_seen_at": not_seen + [list(x) for x in (self.sens.not_seen() if self.sens else [])],
+            "danger_none": [x for x in base.get("danger_none", []) if x["step"] in keep] + self.danger_none}
+
     def finish(self, code, chosen, seconds):
         sheets, events, sheet = [], None, None
         try:
@@ -1542,12 +1832,15 @@ class Run:
                         self.finish_take(take)
                     else:  # no complete scene in it: keep the recording, unused
                         shutil.move(take["path"], os.path.join(self.media, "take-%d.raw.mp4" % take["n"]))
-                events = self.events()
-                self.dump_json("events.json", events)
+                if code and self.complete:  # (a stale scene found below is dropped by events())
+                    events = self.events(self.base.get("events", {}), {s["id"] for s in self.done})
+                else:
+                    events = self.events({} if self.fresh else self.base.get("events", {}), self.rerun_scenes)
                 if self.video.available():
                     sheets = self.transitions()
                 else:
-                    print("no ffmpeg: transition sheets skipped; do not pass the recording without them")
+                    print("no ffmpeg: transition sheets skipped%s" %
+                          ("; do not pass the recording without them" if self.hiding else ""))
             if self.frame_w:
                 if self.video.available():
                     sheet = self.step_sheet()
@@ -1558,24 +1851,61 @@ class Run:
             print("FAIL after the run: %s" % detail)
             self.fail_line("environment", "post", None, detail, None)
             code = code or 20
-        found = self.old_found + (self.sens.found if self.sens else [])
-        self.dump_json("sensitive.json", found)
-        seen = self.sens.seen if self.sens else set()
-        not_seen_at = ([x for x in self.old_not_seen if x[0] not in seen]
-                       + [list(x) for x in (self.sens.not_seen() if self.sens else [])])
-        sheets = self.old_sheets + sheets
+        if self.stale:
+            first = next(s["id"] for s, on in self.steps if on and s["scene"] == self.stale[0])
+            detail = ("wrong marker times in scene %s of the earlier result: record this scene again "
+                      "(--record --from %s); this run's scenes are kept in run/partial.json"
+                      % (", ".join(self.stale), first))
+            print("FAIL after the run: %s" % detail)
+            self.fail_line("environment", first, self.stale[0], detail, None)
+            code = code or 20
+        # a failure never replaces a complete result, nor one whose kept scene has to be redone
+        guarded = bool(code) and (self.complete or bool(self.stale) or code == 130 and not self.done)
+        state = self.state(events, sheets, guarded)
+        found, not_seen_at = state["found"], state["not_seen_at"]
+        missing = sorted({s["scene"] for s in self.f["steps"]} - set(events["clips"])) if events else []
+        partial, listed = None, state["sheets"]
+        if guarded:
+            listed = self.committed["sheets"]
+            if events and self.done:
+                self.dump_json("partial.json", state)
+                partial = "run/partial.json"
+        else:
+            if events:
+                self.dump_json("events.json", events)
+            # a rehearsal leaves the list that belongs to a recording alone
+            keep = not self.a.record and bool(self.committed["events"].get("clips"))
+            self.dump_json("sensitive.rehearsal.json" if keep else "sensitive.json", found)
+            if events:
+                self.remove("partial.json")
+                self.complete = not code and not missing
         took = {k: round(v, 1) for k, v in self.time.items()}
         took["other"] = round(max(0.0, seconds - sum(self.time.values())), 1)
         offsets = [{"take": t["n"], "shift_s": t["shift"], "confidence": t["confidence"]}
                    for t in self.takes if "shift" in t]
-        missing = sorted({s["scene"] for s in self.f["steps"]} - set(events["clips"])) if events else []
+        public = [{"at": where, "why": why, "target": sel.raw} for where, why, sel in
+                  (self.sens.public if self.sens else [])]
+        new_sheets = [x["file"] for x in sheets]
         self.dump_json("summary.json", {
             "ok": not code, "steps": len(chosen), "seconds": round(seconds, 1), "time_s": took,
             "sensitive": len(found), "not_seen": [x[0] for x in not_seen_at], "not_seen_at": not_seen_at,
-            "warnings": self.old_warnings + self.warnings, "sheet": sheet,
-            "transitions": [x["file"] for x in sheets], "sheets": sheets, "offset": offsets,
+            "warnings": state["warnings"], "sheet": sheet,
+            "transitions": new_sheets if guarded else [x["file"] for x in listed] if self.a.record else [],
+            "sheets": listed, "offset": offsets, "complete": bool(self.complete), "partial": partial,
             "missing_scenes": missing, "not_rehearsed": self.not_rehearsed, "performed": self.performed_ids(),
-            "unsampled": self.unsampled, "danger_none": self.old_danger_none + self.danger_none})
+            "unsampled": self.unsampled, "danger_none": state["danger_none"], "public": public})
+        # only now that nothing lists them: replaced sheets and the step sheet of an earlier run
+        if not sheet:
+            self.remove("sheet.png")
+        if events and not guarded:
+            names = {os.path.basename(x["file"]) for x in listed}
+            for name in os.listdir(self.out):
+                if re.fullmatch(r"transitions-\d+\.png", name) and name not in names:
+                    self.remove(name)
+        if guarded and self.a.record:
+            print("kept the last complete result (run/events.json); %s"
+                  % ("this run's finished scenes are in run/partial.json for --from" if partial
+                     else "this run finished no scene"))
         kinds = {}
         for x in found:
             kinds[x["kind"]] = kinds.get(x["kind"], 0) + 1
@@ -1594,16 +1924,20 @@ class Run:
             print("NOT in the sheets (watch the clip): %s" % "; ".join(self.unsampled))
         if missing:
             print("scenes without a clip: %s" % ", ".join(missing))
-        if sheets:
+        if new_sheets and self.hiding:
             print("LOOK at every transition sheet (names and pictures are invisible to the scan):")
-            for x in sheets:
-                print("  " + x["file"])
+            for x in new_sheets:
+                print("  " + x)
         return code
 
 
 # ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
+def public_line(where, item):
+    return "public (not blurred): %s %s (%s)" % (where, json.dumps(item["target"], ensure_ascii=False), item["why"])
+
+
 def demo_platform(flow_dir):
     try:
         with open(os.path.join(flow_dir, "demo.yaml"), encoding="utf-8-sig") as fh:
@@ -1667,6 +2001,9 @@ def main(argv=None, driver=None, recorder=None, video=None, clock=time.monotonic
                 print("danger none: %s (%s)%s" % (s["id"], s["why"], " says %r" % word if word else ""))
             elif s.get("danger"):
                 print("needs --approved: %s (%s)" % (s["id"], s["danger"]))
+        for where, holder in [("flow", flow)] + [(s["id"], s) for s in every]:
+            for item in _many(holder, "public"):
+                print(public_line(where, item))
         return 0
     if video is None:
         video = Video(find_ffmpeg(base), shutil.which("ffprobe"))

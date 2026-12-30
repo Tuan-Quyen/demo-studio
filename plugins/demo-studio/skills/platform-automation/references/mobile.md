@@ -23,7 +23,7 @@ android elements=14 unit=px screenshot=logs/scout-01.png
 [3] tap=540,1210 rect=[40, 1150, 1000, 120] id="com.example.app:id/new_invoice" label="Create invoice" text="New invoice" cls=Button clickable
 [5] tap=950,150 rect=[900, 100, 100, 100] cls=ImageButton clickable UNNAMED
 ```
-Then `tap --id new_invoice` (or `--label`, `--text`, `--xy X,Y`), `type TEXT`, `key back|home|enter|tab|delete`, `swipe X1 Y1 X2 Y2 --ms 300`, `launch <package|bundle> [--activity .Main]`, `stop <app>`, `size`. Look at the PNG (Read it) together with the list: the list gives selectors and rects, the picture shows what the viewer will see. `password` = sensitive field; `UNNAMED` = clickable with no id/label/text → no stable selector, note it as a risk in app-map. Exit 0 ok, 1 step (not found / bad input), 2 usage, 3 environment (tool, device); errors are one JSON line on stderr.
+Then `tap --id new_invoice` (or `--label`, `--text`, `--xy X,Y`), `type TEXT`, `key back|home|enter|tab|delete`, `swipe X1 Y1 X2 Y2 --ms 300`, `launch <package|bundle> [--activity .Main]` (Android without it: the resolved launcher activity), `stop <app>`, `size`. Look at the PNG (Read it) together with the list: the list gives selectors and rects, the picture shows what the viewer will see. `password` = sensitive field; `UNNAMED` = clickable with no id/label/text → no stable selector, note it as a risk in app-map. Exit 0 ok, 1 step (not found / bad input), 2 usage, 3 environment (tool, device); errors are one JSON line on stderr.
 
 ## Automation (scene-automator)
 Android default: `flow.json` run by `flow_run.py` (`references/flow.md`). The script below is for iOS, and for Android only when the flow cannot express the logic.

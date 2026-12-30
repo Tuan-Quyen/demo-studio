@@ -27,6 +27,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -265,7 +266,12 @@ class AndroidDriver(_Base):
         _check_app_id(app)
         if activity:
             _check_app_id(activity.lstrip("."))
-            self._shell(f"am start -W -n {app}/{activity}")
+            component = f"{app}/{activity}"
+        else:  # monkey needs a permission some emulators refuse (exit 251, SYS_KEYS): last resort
+            found = self._shell(f"cmd package resolve-activity --brief {shlex.quote(app)}; true").split()
+            component = found[-1] if found and found[-1].startswith(app + "/") else None
+        if component:
+            self._shell(f"am start -W -n {shlex.quote(component)}")
         else:
             self._shell(f"monkey -p {app} -c android.intent.category.LAUNCHER 1")
 

@@ -4,7 +4,7 @@
 
 A [Claude Code](https://claude.com/claude-code) plugin: a team of 19 agents that plans, records, edits and packages privacy-safe demo videos (voice-over, captions and music as you choose) for **web, desktop, Android and iOS** apps, and makes marketing images (SVG + PNG) from a doc such as this README.
 
-You describe what to demo. The team writes the brief and storyboard, records the app, blurs sensitive data, then adds what you choose (captions, voice-over, motion, music), renders 16:9 / 9:16 / 1:1 and checks the result. Each choice is asked when its stage starts, not all up front. You approve at three gates.
+You describe what to demo. The team writes the brief and storyboard, records the app, hides what you tell it to, then adds what you choose (captions, voice-over, motion, music), renders 16:9 / 9:16 / 1:1 and checks the result. Each choice is asked when its stage starts, not all up front. You approve at three gates.
 
 This repo is a plugin marketplace (`demo-record-teams`) that ships one plugin: `plugins/demo-studio/` (v0.5.1).
 
@@ -38,7 +38,7 @@ The director runs the stages in order, asks each stage's choices when it starts 
 | Stage | What you decide then | Then |
 |---|---|---|
 | 1 content | goal, audience, platform, approximate length, flows | **G1**: approve the brief |
-| 2 record | RECORD confirmation: shot list, device, account, sample data, what to hide, every send / pay / delete / post step (these act for real, once) | recording, privacy, **G2**: approve the recorded draft |
+| 2 record | RECORD confirmation: shot list, device, account, sample data, anything to hide (default: nothing), every send / pay / delete / post step (these act for real, once) | recording (and blur, if you named something), **G2**: approve the recorded draft |
 | 3 captions | text on screen or not: sidecar, overlay, band or step band; language; colours | you confirm the text |
 | 4 voice | voice or not; engine; voice from samples; rate | (confirm the text if not done) |
 | 5 timing | nothing, unless the result is far from the wanted length | |
@@ -84,14 +84,14 @@ Only `demo-director` runs pipelines; the others each do one job and write only t
 | `demo-director` | Classify the request, pick the pipeline, delegate, gate you, keep the resume point | opus |
 | `toolsmith` | Suggests the tools a stage needs (read-only); installs only what you approved | haiku |
 | `demo-strategist` | Audience, goal, message, CTA, flows; creates `demo.yaml` | inherit |
-| `app-scout` | Explore the app, check platform, map flows and selectors, flag sensitive elements | inherit |
+| `app-scout` | Explore the app, check platform, map flows and selectors | inherit |
 | `storyboarder` | Scenes and shots: on-screen action, camera intent, duration | opus |
 | `scriptwriter` | Narration per scene (and step band text) that fits the recording, in the source `language` | opus |
 | `localizer` | When `language` differs from `voice.language`: translated narration, UI-term glossary, lexicon proposals, on-screen strings | inherit |
 | `voice-producer` | Text-to-speech per scene; measure durations | haiku |
 | `scene-automator` | Scene scripts at natural pace (`flow.json` on Android); rehearsal | inherit |
 | `capture-operator` | Record the scripts unmodified; save raw clips and look at the footage | haiku |
-| `privacy` | Decide blur regions over time (no fake data); audits key art for private data, never edits it | haiku |
+| `privacy` | When you name something to hide: blur regions over time (no fake data); audits key art for private data, never edits it | haiku |
 | `sync-editor` | Fit clips to the voice-over, else to the on-screen text: pad, trim, cut, speed | inherit |
 | `motion-designer` | Zoom/pan on clicks, highlights, spotlight, callouts, speed labels, title cards, device frames | inherit |
 | `caption-writer` | Word-timed captions | haiku |
@@ -246,11 +246,12 @@ Owner unclear: it asks you. Same defect after two attempts: it stops and reports
 
 ## Privacy
 
-- Real data in the app is **blurred, not replaced**: `privacy` never fakes or swaps content.
-- `app-scout` flags sensitive elements up front; scene scripts report their boxes with `mark()`. `privacy` looks at the footage even when nothing is marked (a blur check with no markers passes).
-- Nothing runs on your app before the RECORD confirmation; send / pay / delete / post steps run only with your approval of that step. A rehearsal stops before the first of them (so what follows runs for the first time while recording); doing one in rehearsal or a second time needs your explicit answer.
+- Hiding is opt-in: record with test data and nothing is blurred. Name items in `privacy.blur`, or set `privacy.real_data: true`, and they are **blurred, not replaced**: `privacy` never fakes or swaps content.
+- With hiding on, scene scripts report the boxes of those items with `mark()` and `privacy` checks the footage.
+- Nothing runs on your app before the RECORD confirmation; send / pay / delete / post steps run only with your approval of that step. A rehearsal stops before the first of them (so what follows runs for the first time while recording); doing one in rehearsal or a second time needs your explicit answer. Inside a system share sheet every tap counts as such a step.
+- Android: a failed or interrupted recording keeps the last complete result.
 - Blur coverage is checked geometrically, not by OCR: `project.py check-blur` proves every `mark()`ed sensitive box is covered by a blur region for its whole time on screen (a moving element: the whole path between two marks). It runs in milliseconds and cannot hang.
-- `demo-qa` also looks for leaked personal data by eye before you reach G3.
+- With hiding on, `demo-qa` also looks for leaks by eye before you reach G3.
 
 ## License
 

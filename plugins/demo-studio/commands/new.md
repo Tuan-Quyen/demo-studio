@@ -10,7 +10,7 @@ Empty request → ask what to demo, then stop. Create slug and `.demo/<slug>/` f
 
 1. **content** — demo-strategist → `brief.md`, `demo.yaml` (platform, length). **G1.**
 2. **prepare** — app-scout → `app-map.md`; storyboarder → `storyboard.md`.
-3. **record** — **RECORD confirmation** (before anything runs on the app) → scene-automator → capture-operator → privacy. **G2: the user approves the recorded draft.**
+3. **record** — **RECORD confirmation** (before anything runs on the app) → scene-automator → capture-operator (→ privacy when the user named something to hide). **G2: the user approves the recorded draft.**
 4. **captions** — scriptwriter → (localizer) when text is needed → **text confirmation**.
 5. **voice** — voice-producer (samples first); skipped with `voice.engine: none`.
 6. **timing** — sync-editor.

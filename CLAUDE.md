@@ -43,7 +43,7 @@ No build or lint step. Try the plugin locally with `/plugin marketplace add <rep
 **Pipeline order** (the recording comes first; `run-kits` §2 is the single source):
 
 ```
-content ─G1─▶ app-map ─▶ storyboard ─▶ RECORD ─▶ scenes ─▶ capture ─▶ blur ─G2─▶ captions(text, localize)
+content ─G1─▶ app-map ─▶ storyboard ─▶ RECORD ─▶ scenes ─▶ capture ─▶ (blur) ─G2─▶ captions(text, localize)
   ─▶ voice ─▶ timeline ─▶ effects([art]) ─▶ music ─▶ (motion ∥ captions ∥ mix) ─▶ render ─▶ QA ─G3─▶ package
 ```
 
@@ -75,5 +75,5 @@ Only two kinds of video file exist: raw clips (`sNN.raw.*`) and finals. Blur, mo
 - A new or changed user choice: nullable in `SCHEMA` when it must be asked (`DECISIONS`), listed in `pending_fields`, never a silent default.
 - `remotion/src/timemap.mjs` and `project.py` `_shots`/`_frame_times` (timeline `segments` → frames; `check-timeline` exit 0/1, `map-time`) change together. Step band: `remotion/src/{band.mjs,StepBand.tsx}`, `--layout step_band` + `--band-accent/--band-from/--band-to` (needs burn-in); `spotlight` is a motion effect.
 - Scripts must stay stdlib-only (`vo.py`, `mobile_driver.py`, `flow_run.py`, `art_assets.py` and `style_picker.py` target Python 3.9+, the rest 3.10+). Exit codes are part of the agent contract (e.g. `vo.py`: 0 ok, 1 check failed, 2 usage; `project.py`: 4 wrong writer; `mobile_driver.py`: 0 ok, 1 step, 2 usage, 3 environment; `flow_run.py`: 0 ok, 2 bad flow/usage/missing approval (`error_class: approval`), 10 step, 20 environment; `art_assets.py`: 0 ok, 1 split failed, 2 usage/bad PNG; `style_picker.py`: 0 ok, 2 usage/bad combo/catalogue mismatch). The style picker page (`skills/key-art/assets/style-picker.html`) copies recipe hexes from `styles.md` `## Core recipes`: change both together (`test_style_picker.py` enforces it). Character sheets: the director relays art-designer's sheet prompt in the chat (no file) and the user runs it in their own image tool; agents never drive it (`key-art` `characters.md`).
-- Privacy rule: sensitive data is blurred, never replaced with fake data.
+- Privacy rule: hiding is opt-in (`privacy.blur` / `privacy.real_data`; default nothing, demos use test data). What is hidden is blurred, never replaced with fake data.
 - Pipelines never commit or push.

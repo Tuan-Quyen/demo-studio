@@ -4,6 +4,7 @@ import contextlib
 import io
 import json
 import os
+import random
 import shutil
 import struct
 import sys
@@ -45,7 +46,7 @@ class FakeDriver:
 
     def __init__(self, clock, screens, moves=None, start="home"):
         self.clock, self.screens, self.moves, self.cur, self.start = clock, screens, moves or {}, start, start
-        self.dumps, self.actions, self.windows = 0, [], ""
+        self.dumps, self.actions, self.windows, self.pics = 0, [], "", {}
 
     def snapshot(self):
         self.dumps += 1
@@ -97,6 +98,8 @@ class FakeDriver:
         return self.windows
 
     def _adb(self, *args, timeout=30, binary=False):
+        if self.cur in self.pics:
+            return self.pics[self.cur]
         v = 20 + 30 * sorted(self.screens).index(self.cur)
         return struct.pack("<III", W, H, 1) + bytes([v, v, v, 255]) * (W * H)
 
@@ -158,6 +161,7 @@ MOVES = {("home", "New invoice"): "form", ("form", "Save draft"): "done"}
 
 def flow(**kw):
     d = {"app": "com.example.invoices", "strings": ["app_en.arb"], "preflight": {"first": {"l10n": "invoices"}},
+         "scan": True,  # hiding is opt-in; most tests are about what it does
          "steps": [
              {"id": "open", "scene": "s01", "do": "tap", "target": {"l10n": "newInvoice"},
               "expect": {"l10n": "saveDraft"}},
@@ -1131,6 +1135,527 @@ class Leftover(Base):
             rec.stop(self.path("run", "take.mp4"))
         self.assertIn("still on the device", err.getvalue())
         self.assertEqual([c for c in self.cmds if c.startswith("rm ")], [])
+
+
+def frame(*boxes, dim=None, sheet=None, bg=240):
+    """Raw screencap: flat `bg`, text-like speckle in each (box, seed); `dim` (a, b) is a scrim
+    (a*v+b) over everything; `sheet` (box, seed) is drawn on top of the scrim."""
+    img = bytearray([bg]) * (W * H)
+
+    def speckle(box, seed):
+        rnd, (x, y, w, h) = random.Random(seed), box
+        for by in range(y, y + h, 3):
+            for bx in range(x, x + w, 3):
+                v = rnd.choice((30, 210))
+                for r in range(by, min(by + 3, y + h)):
+                    img[r * W + bx:r * W + min(bx + 3, x + w)] = bytes([v]) * min(3, x + w - bx)
+    for box, seed in boxes:
+        speckle(box, seed)
+    if dim:
+        img = bytearray(img.translate(bytes(min(255, int(v * dim[0] + dim[1])) for v in range(256))))
+    if sheet:
+        x, y, w, h = sheet[0]
+        for r in range(y, y + h):
+            img[r * W + x:r * W + x + w] = b"\xfa" * w
+        speckle((x + 10, y + 10, w - 20, h - 20), sheet[1])
+    raw = bytearray(W * H * 4)
+    for c in range(3):
+        raw[c::4] = img
+    return struct.pack("<III", W, H, 1) + bytes(raw)
+
+
+EMAIL = (10, 120, 190, 40)
+PAGE = (((10, 70, 100, 20), 1), (EMAIL, 2), ((10, 400, 100, 40), 3))
+SHEET = ((0, 300, W, 180), 9)
+
+
+class Picture(Base):
+    """T2: "not in the element list" is not "not in the picture"."""
+
+    def setUp(self):
+        super().setUp()
+        self.d.screens = {
+            "home": [view("Invoices", 70), el("billing@example.com", EMAIL, "View", clickable=False),
+                     el("More", (10, 400, 100, 40))],
+            "sheet": [el("Appearance", (10, 310, 100, 30), "View", clickable=False),
+                      el("Close", (10, 440, 100, 30))],
+            "away": [view("Settings", 70), el("Back", (10, 400, 100, 40))]}
+        self.d.moves = {("home", "More"): "sheet", ("sheet", "Close"): "away"}
+        self.d.pics = {"home": frame(*PAGE), "sheet": frame(*PAGE, dim=(.4, 10), sheet=SHEET),
+                       "away": frame(((10, 70, 100, 20), 5), (EMAIL, 6), ((10, 200, 190, 90), 7))}
+
+    def record(self, *steps, **kw):
+        f = flow(preflight={}, steps=list(steps))
+        self.assertEqual(self.go(f, "run", "--record", "--fast", **kw), 0, self.out + self.err)
+        return [(m["scene"], m["t"], m["bbox"]) for m in self.markers("sensitive")]
+
+    more = {"id": "more", "scene": "s01", "do": "tap", "target": {"text": "More"}}
+    close = {"id": "close", "scene": "s02", "do": "tap", "target": {"text": "Close"}}
+
+    def test_stays_under_a_sheet_and_into_the_next_scene(self):
+        got = self.record(self.more, {"id": "w", "scene": "s02", "do": "wait"}, self.close)
+        self.assertEqual([b for s, _, b in got if s == "s01"], [list(EMAIL)])
+        s02 = [(t, b) for s, t, b in got if s == "s02"]
+        self.assertEqual(s02[0], (0, list(EMAIL)))  # starts under the open sheet
+        self.assertEqual(s02[-1][1], None)  # ...and ends once the page really changed
+        self.assertGreaterEqual(s02[-1][0], self.markers("tap", "s02")[0]["t"])
+
+    def test_dark_theme_and_colour_invert(self):
+        self.d.pics["sheet"] = frame(*PAGE, dim=(-.3, 90), sheet=SHEET)
+        self.assertEqual([b for _, _, b in self.record(self.more)], [list(EMAIL)])
+
+    def test_sheet_over_part_of_the_item(self):
+        self.d.pics["sheet"] = frame(*PAGE, dim=(.4, 10), sheet=((100, 100, W - 100, 380), 9))
+        self.assertEqual([b for _, _, b in self.record(self.more)], [list(EMAIL)])
+
+    def test_sheet_over_the_whole_item_ends_it(self):
+        self.d.pics["sheet"] = frame(*PAGE, dim=(.4, 10), sheet=((0, 40, W, 440), 9))
+        self.assertEqual([b for _, _, b in self.record(self.more)], [list(EMAIL), None])
+
+    def test_navigation_ends_it(self):
+        self.d.moves[("home", "More")] = "away"
+        self.assertEqual([b for _, _, b in self.record(self.more)], [list(EMAIL), None])
+
+    def test_swipe_inside_the_sheet(self):
+        got = self.record(self.more, {"id": "sw", "scene": "s01", "do": "scroll"})
+        self.assertNotIn(None, [b for _, _, b in got])
+        self.assertEqual(got[-1][2], list(EMAIL))
+
+    def test_selector_tracked_item(self):
+        self.d.screens["home"][1] = el("Nguyen An", EMAIL, "View", clickable=False)
+        more = dict(self.more, sensitive=[{"label": "name", "target": {"text": "Nguyen An"}}])
+        self.assertEqual([b for _, _, b in self.record(more)], [list(EMAIL)])
+
+    def test_fixed_box_under_a_sheet(self):
+        self.d.screens["home"][1] = view("x", 200)
+        home = {"id": "h", "scene": "s01", "do": "hold",
+                "sensitive": [{"label": "avatar", "target": list(EMAIL)}]}
+        self.assertEqual([b for _, _, b in self.record(home, self.more)], [list(EMAIL)])
+
+    def test_same_value_listed_again_in_the_sheet(self):
+        self.d.screens["sheet"].append(el("billing@example.com", (10, 340, 190, 30), "View", clickable=False))
+        self.record(self.more)
+        last = {m["label"]: m["bbox"] for m in self.markers("sensitive")}
+        self.assertEqual(sorted(last.values()), [list(EMAIL), [10, 340, 190, 30]])
+
+    def test_still_there_undecidable(self):
+        flat = (10, 200, 100, 60)  # nothing to recognise inside the box
+        self.assertTrue(fr.still_there(frame(*PAGE), frame(*PAGE, dim=(.4, 10), sheet=SHEET), flat))
+        self.assertFalse(fr.still_there(frame(*PAGE), self.d.pics["away"], flat))
+
+    def test_card_edges_are_not_content(self):
+        a = frame(((10, 120, 190, 40), 2), ((10, 116, 190, 4), 11))
+        b = frame(((10, 116, 190, 4), 11), ((10, 130, 190, 20), 12), ((10, 250, 190, 150), 13))
+        self.assertFalse(fr.still_there(a, b, EMAIL))
+
+
+class MarkerTimes(Base):
+    """T1: a marker never carries another scene's clock."""
+
+    def test_item_back_in_a_later_scene(self):
+        self.d.moves[("done", "Draft saved")] = "form"
+        f = flow()
+        f["steps"][2:] = [{"id": "save", "scene": "s01", "do": "tap", "target": {"l10n": "saveDraft"}},
+                          {"id": "long", "scene": "s01", "do": "wait", "no_touch_ms": 60000},
+                          {"id": "back", "scene": "s02", "do": "tap", "target": {"text": "Draft saved"},
+                           "danger": "none", "why": "goes back"}]
+        self.assertEqual(self.go(f, "run", "--record", "--fast"), 0, self.out + self.err)
+        end = self.markers("scene_end", "s02")[0]["t"]
+        got = self.markers("sensitive", "s02")
+        self.assertTrue(got)
+        self.assertTrue(all(0 <= m["t"] <= end for m in got), (got, end))
+
+    def test_wrong_times_fail_loudly(self):
+        m = lambda t, type_="sensitive", label="a": {"t": t, "scene": "s01", "type": type_, "label": label}
+        end = m(100, "scene_end", "")
+        fr.check_markers([m(0), m(100), end])
+        for bad in ([m(101), end], [m(-1), end], [m(50), m(40), end], [m(5)]):
+            with self.assertRaises(md.EnvError):
+                fr.check_markers(bad)
+
+
+class Protect(Base):
+    """T4: a failed or interrupted run keeps the last complete result."""
+
+    def files(self):
+        summary = self.json("run", "summary.json")
+        for p in summary["transitions"] + [x["file"] for x in summary["sheets"]] + [summary["sheet"]]:
+            if p:
+                self.assertTrue(os.path.exists(self.path(p)), p)
+        return summary
+
+    def complete(self):
+        self.assertEqual(self.go(flow(), "run", "--record", "--fast"), 0, self.err)
+        self.d.cur = "home"
+        return (self.read("run", "events.json"), self.read("run", "sensitive.json"),
+                [x["file"] for x in self.files()["sheets"]])
+
+    def broken(self):
+        f = flow()
+        f["steps"][3].update(expect={"text": "Never"}, timeout_ms=500)
+        return f
+
+    def kept(self, before):
+        self.assertEqual((self.read("run", "events.json"), self.read("run", "sensitive.json")), before[:2])
+        for p in before[2]:
+            self.assertTrue(os.path.exists(self.path(p)), p)
+
+    def test_failed_full_record(self):
+        before = self.complete()
+        self.assertEqual(self.go(self.broken(), "run", "--record", "--fast"), 10)
+        self.kept(before)
+        self.assertFalse(self.files()["ok"])
+        self.d.cur = "form"
+        self.assertEqual(self.go(flow(), "run", "--record", "--fast", "--from", "fill"), 0, self.err)
+        clips = self.json("run", "events.json")["clips"]
+        self.assertEqual([clips[s]["file"] for s in ("s01", "s02")],
+                         ["media/take-2.raw.mp4", "media/take-3.raw.mp4"])
+        self.assertTrue(self.files()["ok"])
+        self.assertFalse(os.path.exists(self.path("run", "partial.json")))
+        listed = sorted(os.path.basename(x["file"]) for x in self.files()["sheets"])
+        self.assertEqual(sorted(x for x in os.listdir(self.path("run")) if x.startswith("transitions-")), listed)
+
+    def test_interrupted_full_record(self):
+        before = self.complete()
+
+        def stop(text):
+            raise KeyboardInterrupt
+        self.d.type = stop
+        with self.assertRaises(KeyboardInterrupt):
+            self.go(flow(), "run", "--record", "--fast")
+        self.kept(before)
+        self.files()
+
+    def test_failed_rehearsal(self):
+        before = self.complete()
+        self.assertEqual(self.go(self.broken(), "run", "--fast"), 10)
+        self.kept(before)
+        self.files()
+
+    def test_rehearsal_lists_only_its_own_sheets(self):  # T8
+        before = self.complete()
+        self.assertEqual(self.go(flow(), "run", "--fast"), 0, self.err)
+        self.assertNotIn("LOOK", self.out)
+        self.assertNotIn("transitions-", self.out)
+        self.assertEqual([x["file"] for x in self.files()["sheets"]], before[2])
+
+
+class Parts(Base):
+    """T5: a narrowed box, and data declared public."""
+
+    def setUp(self):
+        super().setUp()
+        self.d.screens["home"] = [view("Invoices", 70), el("Tour 1.200.000 đ\nref AB-12345", (0, 100, 200, 200),
+                                                           "View", clickable=False, id="x:id/card")]
+
+    def one(self, top=None, **step):
+        f = flow(preflight={}, steps=[dict({"id": "a", "scene": "s01", "do": "hold"}, **step)], **(top or {}))
+        self.assertEqual(self.go(f, "run", "--record", "--fast"), 0, self.out + self.err)
+        return {m["label"]: m["bbox"] for m in self.markers("sensitive")}
+
+    def test_part_narrows_the_entry_and_the_automatic_hit(self):
+        got = self.one(sensitive=[{"label": "price", "target": {"id": "card"}, "part": [0, .5, .5, .25]}])
+        self.assertEqual(got, {"price": [0, 200, 100, 50], "amount 1": [0, 200, 100, 50],
+                               "code 1": [0, 200, 100, 50]})
+
+    def test_public_is_not_marked_and_never_silent(self):
+        public = [{"target": {"id": "card"}, "why": "list price"}]
+        for where in ({"top": {"public": public}}, {"public": public}):
+            self.assertEqual(self.one(**where), {})
+            self.assertIn("public (not blurred)", self.out)
+            self.assertIn("list price", self.out)
+            self.assertEqual(self.json("run", "summary.json")["public"][0]["why"], "list price")
+        self.assertEqual(self.go(flow(public=public), "check"), 0, self.err)
+        self.assertIn("list price", self.out)
+
+    def test_public_never_hides_email_or_phone(self):
+        self.d.screens["home"][1] = el("a@example.com 0901 234 567", (0, 100, 200, 200), "View",
+                                       clickable=False, id="x:id/card")
+        got = self.one(public=[{"target": {"id": "card"}, "why": "x"}])
+        self.assertEqual(sorted(got), ["email 1", "phone 1"])
+
+    def test_bad_declarations(self):
+        hold = {"id": "a", "scene": "s01", "do": "hold"}
+        for extra in ({"sensitive": [{"label": "x", "target": {"id": "c"}, "part": [0, 0, 2, 1]}]},
+                      {"sensitive": [{"label": "x", "target": [0, 0, 5, 5], "part": [0, 0, 1, 1]}]},
+                      {"public": [{"target": {"id": "c"}}]},
+                      {"public": [{"target": [0, 0, 5, 5], "why": "x"}]},
+                      {"public": [{"target": {"text": "a@example.com"}, "why": "x"}]},
+                      {"public": [{"target": {"text": "0901 234 567"}, "why": "x"}]}):
+            self.assertEqual(self.go(flow(steps=[dict(hold, **extra)]), "check"), 2, extra)
+
+
+class Small(Base):
+    def test_camel_case_no_thing_keys(self):  # T6
+        for key in ("chatNoConversations", "noBookings", "tour_no_reviews", "invoiceEmptyTitle", "noResults"):
+            self.assertTrue(fr.EMPTY_KEY.search(key), key)
+        for key in ("commonNo", "notificationTitle", "knowledgeBase", "errorNotFound", "Nothing"):
+            self.assertFalse(fr.EMPTY_KEY.search(key), key)
+
+    def test_any_tap_in_a_share_sheet_needs_danger(self):  # T7
+        self.d.windows = "  mCurrentFocus=Window{1 u0 com.android.intentresolver/.ChooserActivity}\n"
+        f = flow(preflight={}, steps=[{"id": "a", "scene": "s01", "do": "tap", "target": {"text": "New invoice"}}])
+        self.assertEqual(self.go(f, "run", "--fast"), 10)
+        self.assertIn("share sheet", self.err)
+        self.assertEqual(self.d.actions, [])
+        f["steps"][0].update(danger="none", why="closes it")
+        self.assertEqual(self.go(f, "run", "--fast"), 0, self.err)
+        self.assertEqual(self.json("run", "summary.json")["danger_none"][0]["word"], "share sheet")
+
+    def test_caret_is_not_a_new_picture(self):  # T9
+        cw, ch = 270, 600
+        a = bytearray(cw * ch * 3)
+
+        def box(x, y, w, h):
+            b = bytearray(a)
+            for r in range(y, y + h):
+                b[(r * cw + x) * 3:(r * cw + x + w) * 3] = b"\xff" * (w * 3)
+            return bytes(b)
+        self.assertFalse(fr.new_picture(bytes(a), box(100, 300, 2, 18), cw, ch))
+        for change in (box(20, 300, 150, 14), box(0, 0, cw, ch), box(100, 100, 3, 200)):
+            self.assertTrue(fr.new_picture(bytes(a), change, cw, ch))
+
+    def test_long_step_id_keeps_the_time(self):  # T9
+        label = fr.cell_label("open-the-appearance-sheet-again", 12.4, 270)
+        self.assertTrue(label.endswith(" +12.4s"), label)
+        self.assertLessEqual(len(label), 270 // 12)
+        self.assertEqual(fr.cell_label("open", 3.0, 270), "open +3.0s")
+
+    def test_swipe_and_type_are_marked_at_input_start(self):  # T9
+        f = flow(preflight={}, steps=[{"id": "a", "scene": "s01", "do": "scroll"},
+                                      {"id": "b", "scene": "s01", "do": "type", "text": "abcdefgh"}])
+        self.assertEqual(self.go(f, "run", "--record", "--fast"), 0, self.err)
+        log = [json.loads(x) for x in self.read("run", "steps.jsonl").splitlines()]
+        swipe, typed = [x["nominal"] for x in log if x.get("event") == "action"]
+        self.assertLess(typed - swipe, 0.5 + 3)  # start to start: the swipe's own 0.5 s is not skipped
+        self.assertLess(swipe, 0.6)
+
+
+S2 = (10, 340, 190, 30)
+
+
+class Review2(Picture):
+    """Second independent review, on the picture rule and the protected results."""
+
+    def sheet_shows_it(self, box=S2):
+        self.d.screens["sheet"].append(el("billing@example.com", box, "View", clickable=False))
+
+    def behind(self, scene=None):
+        return [m["bbox"] for m in self.markers("sensitive", scene) if "behind" in m["label"]]
+
+    def step(self, sid, target, scene="s01"):
+        return {"id": sid, "scene": scene, "do": "tap", "target": {"text": target}}
+
+    def test_f1_sheet_opened_again(self):
+        self.sheet_shows_it()
+        self.d.moves[("sheet", "Close")] = "home"
+        self.record(self.more, self.step("c", "Close"), self.step("m2", "More", "s02"),
+                    {"id": "w", "scene": "s02", "do": "wait"}, {"id": "w2", "scene": "s03", "do": "wait"})
+        self.assertEqual(self.behind("s02")[-1], list(EMAIL))
+        self.assertEqual(self.behind("s03"), [list(EMAIL)])
+
+    def test_f1_reopened_after_the_page_scrolled(self):
+        self.sheet_shows_it()
+        low = (10, 200, 190, 40)
+        self.d.screens["low"] = [el("billing@example.com", low, "View", clickable=False),
+                                 el("More", (10, 400, 100, 40))]
+        self.d.pics["low"] = frame((low, 2), ((10, 400, 100, 40), 3))
+        self.d.pics["sheet2"] = frame((low, 2), ((10, 400, 100, 40), 3), dim=(.4, 10), sheet=SHEET)
+        self.d.screens["sheet2"] = list(self.d.screens["sheet"])
+        self.d.moves.update({("sheet", "Close"): "home", ("home", "swipe"): "low", ("low", "More"): "sheet2"})
+        self.record(self.more, self.step("c", "Close"), {"id": "sw", "scene": "s01", "do": "scroll"},
+                    self.step("m2", "More", "s02"), {"id": "w", "scene": "s02", "do": "wait"})
+        self.assertEqual(self.behind("s02")[-1], list(low))
+
+    def test_f2_part_never_narrows_email_or_phone(self):
+        card = (0, 100, 200, 200)
+        self.d.screens["home"] = [el("a@example.com 0901 234 567\nTour 1.200.000 đ", card, "View",
+                                     clickable=False, id="x:id/card")]
+        self.record({"id": "a", "scene": "s01", "do": "hold", "sensitive": [
+            {"label": "price", "target": {"id": "card"}, "part": [0, .5, 1, .5]}]})
+        got = {m["label"]: m["bbox"] for m in self.markers("sensitive")}
+        self.assertEqual(got, {"price": [0, 200, 200, 100], "amount 1": [0, 200, 200, 100],
+                               "email 1": list(card), "phone 1": list(card)})
+
+    def test_f3_sheet_opened_by_a_swipe(self):
+        self.sheet_shows_it()
+        self.d.moves[("home", "swipe")] = "sheet"
+        self.record({"id": "sw", "scene": "s01", "do": "scroll"}, {"id": "w", "scene": "s01", "do": "wait"})
+        self.assertEqual(self.behind()[-1], list(EMAIL))
+
+    def test_f3_listed_again_over_the_old_place(self):
+        self.sheet_shows_it((10, 140, 190, 40))  # overlaps EMAIL, does not hold it
+        self.record(self.more)
+        self.assertEqual(self.behind(), [list(EMAIL)])
+
+    def loading(self, seconds, email_from, email_to, fail=False):
+        """After the tap the picture keeps moving for `seconds`; the email is listed for a while."""
+        self.d.screens["loading"] = [view("Settings", 70)]
+        self.d.screens["away"] = [view("Settings", 70)]
+        self.d.moves[("home", "More")] = "loading"
+        began, shots, real_adb, real_snap = [], [0], self.d._adb, self.d.snapshot
+
+        def adb(*args, **kw):
+            if self.d.cur == "loading":
+                began.append(self.clock())
+                if self.clock() - began[0] < seconds:
+                    shots[0] += 1
+                    return frame(((10, 200, 190, 90), shots[0]))
+                self.d.cur = "away"
+            return real_adb(*args, **kw)
+
+        def snapshot():
+            if self.d.cur == "loading" and fail:
+                raise md.EnvError("uiautomator dump failed: could not get idle state")
+            els = real_snap()
+            if self.d.cur == "loading" and email_from <= self.clock() - began[0] <= email_to:
+                els.append(view("late@example.com", 200))
+            return els
+        self.d._adb, self.d.snapshot = adb, snapshot
+        more = dict(self.more, expect={"text": "Settings"}, timeout_ms=3000)
+        self.record(more)
+        return [m["label"] for m in self.markers("sensitive") if m["bbox"] == [10, 200, 190, 20]]
+
+    def test_f4_item_on_a_long_loading_screen(self):
+        self.assertTrue(self.loading(6, 2.0, 4.5))
+
+    def test_f4_a_failed_read_while_moving_is_not_fatal(self):
+        self.d.screens["home"].append(view("x", 250))
+        real = self.d.snapshot
+
+        def snapshot():
+            if self.d.cur == "loading":
+                raise md.EnvError("could not get idle state")
+            return real()
+        self.d.snapshot = snapshot
+        self.d.screens["loading"] = []
+        self.d.moves[("home", "More")] = "loading"
+        frames, real_adb = [0], self.d._adb
+
+        def adb(*args, **kw):
+            if self.d.cur == "loading":
+                frames[0] += 1
+                if frames[0] < 30:
+                    return frame(((10, 200, 190, 90), frames[0]))
+                self.d.cur = "away"
+            return real_adb(*args, **kw)
+        self.d._adb = adb
+        self.record(self.more)
+
+    def test_f5_rehearsal_keeps_the_record_list(self):
+        f = flow(preflight={}, steps=[self.more])
+        self.assertEqual(self.go(f, "run", "--record", "--fast"), 0, self.err)
+        before = self.read("run", "sensitive.json")
+        self.d.cur, self.d.screens["home"] = "home", [el("More", (10, 400, 100, 40))]
+        self.assertEqual(self.go(f, "run", "--fast"), 0, self.err)
+        self.assertEqual(self.read("run", "sensitive.json"), before)
+        self.assertEqual(self.json("run", "sensitive.rehearsal.json"), [])
+
+    def test_f6_bad_markers_of_a_kept_scene(self):
+        self.d.moves[("away", "Back")] = "home"
+        f = flow(preflight={}, steps=[self.more, self.step("close", "Close", "s02")])
+        self.assertEqual(self.go(f, "run", "--record", "--fast"), 0, self.err)
+        events = self.json("run", "events.json")
+        next(m for m in events["markers"] if m["scene"] == "s01" and m["type"] == "sensitive")["t"] = 99999
+        self.write("run/events.json", events)
+        broken = self.read("run", "events.json")
+        self.d.cur = "sheet"
+        self.assertEqual(self.go(f, "run", "--record", "--fast", "--from", "close"), 20, self.out)
+        self.assertIn("record this scene again", self.out + self.err)
+        line = json.loads(self.err.strip().splitlines()[-1])
+        self.assertEqual((line["scene"], line["step"]), ("s01", "more"))
+        self.assertEqual(self.read("run", "events.json"), broken)
+        partial = self.json("run", "partial.json")["events"]["clips"]
+        self.assertEqual(sorted(partial), ["s02"])
+        self.d.cur = "home"
+        self.assertEqual(self.go(f, "run", "--record", "--fast", "--from", "more", "--to", "more"), 0,
+                         self.out + self.err)
+        clips = self.json("run", "events.json")["clips"]
+        self.assertEqual(clips["s02"], partial["s02"])
+        self.assertEqual(sorted(clips), ["s01", "s02"])
+
+
+for _name in [x for x in vars(Picture) if x.startswith("test_")]:
+    setattr(Review2, _name, None)  # inherited for the fixture, not to run twice
+
+
+class Trial2(Picture):
+    """Second device trial."""
+
+    # G6
+    def test_interrupt_says_so_and_keeps_the_finished_scenes(self):
+        f = flow()
+        self.d.pics = {}
+        self.d.screens = screens()
+        self.d.moves = dict(MOVES)
+        self.assertEqual(self.go(f, "run", "--record", "--fast"), 0, self.err)
+        events = self.read("run", "events.json")
+        self.d.cur = "home"
+
+        def stop(text):
+            raise KeyboardInterrupt
+        self.d.type = stop
+        with self.assertRaises(KeyboardInterrupt):
+            self.go(f, "run", "--record", "--fast")
+        summary = self.json("run", "summary.json")
+        self.assertEqual((summary["ok"], summary["partial"]), (False, "run/partial.json"))
+        self.assertEqual(self.read("run", "events.json"), events)
+        clips = self.json("run", "partial.json")["events"]["clips"]
+        self.assertEqual(clips["s01"]["file"], "media/take-2.raw.mp4")
+
+    def test_a_killed_run_never_reads_as_ok(self):
+        f = flow(preflight={}, steps=[self.more])
+        self.assertEqual(self.go(f, "run", "--record", "--fast"), 0, self.err)
+
+        def killed(target):
+            raise SystemExit(9)
+        self.d.cur, self.d.tap = "home", killed
+        with self.assertRaises(SystemExit):
+            self.go(f, "run", "--record", "--fast")
+        summary = self.json("run", "summary.json")
+        self.assertEqual((summary["ok"], summary["sheet"], summary["complete"]), (False, None, True))
+        self.assertTrue(summary["sheets"])
+
+
+for _name in [x for x in vars(Picture) if x.startswith("test_")]:
+    setattr(Trial2, _name, None)
+
+
+class OptIn(Base):
+    """Hiding is opt-in: nothing declared, nothing searched for."""
+
+    def record(self, **kw):
+        self.d.screens, self.d.moves = screens(), dict(MOVES)
+        self.d.screens["home"] = self.d.screens["home"] + [el("billing@example.com", (0, 100, 200, 40), "View")]
+        f = flow(**kw)
+        self.assertEqual(self.go(f, "run", "--record", "--fast"), 0, self.out + self.err)
+        events = self.json("run", "events.json")
+        return [m for m in events["markers"] if m["type"] == "sensitive"], self.json("run", "summary.json")
+
+    def test_nothing_declared_marks_nothing_and_asks_for_no_review(self):
+        marks, summary = self.record(scan=False)
+        self.assertEqual((marks, summary["sensitive"], self.json("run", "sensitive.json")), ([], 0, []))
+        self.assertNotIn("LOOK", self.out)
+
+    def test_nothing_declared_reads_no_list_a_step_does_not_need(self):
+        step = {"id": "look", "scene": "s01", "do": "hold", "empty_ok": True}
+        self.record(scan=False, preflight={}, steps=[step])
+        self.assertEqual(self.d.dumps, 0)
+
+    def test_a_declared_item_is_marked_without_the_automatic_scan(self):
+        f = flow(scan=False)
+        f["steps"][3]["sensitive"] = [{"label": "total", "target": {"text": "Draft saved"}}]
+        marks, _ = self.record(scan=False, steps=f["steps"])
+        self.assertEqual({m["label"] for m in marks}, {"total"})
+        self.assertIn("LOOK", self.out)
+
+    def test_scan_adds_the_automatic_hits(self):
+        marks, _ = self.record()
+        self.assertIn("email 1", {m["label"] for m in marks})
+
+    def test_scan_is_a_boolean(self):
+        self.assertEqual(self.go(flow(scan="yes"), "check"), 2)
+        self.assertIn("scan", self.out + self.err)
 
 
 class Ffmpeg(unittest.TestCase):

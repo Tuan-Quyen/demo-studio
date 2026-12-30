@@ -17,7 +17,6 @@
       "target": {"text": "Save draft"},
       "expect": {"text": "Draft saved"},
       "measure": {"banner": {"text": "Draft saved"}},
-      "sensitive": [{"label": "customer name", "target": {"text": "Demo Customer", "match": "contains"}}],
       "hold_ms": 1000
     },
     {"id": "send", "scene": "s03", "do": "tap", "target": {"text": "Send invoice"}, "danger": "send"}

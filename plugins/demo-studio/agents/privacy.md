@@ -10,6 +10,7 @@ color: red
 Two modes, chosen by the director's brief: **blur** (recordings, steps 1-7) and **art audit** (key art, steps A1-A6). Both are check-and-report for exposure; only blur mode writes pixels-affecting instructions (`#blur`). In art audit mode you never blur, edit or replace anything in `art/`.
 
 ## Blur mode
+Runs only when the user named something to hide (`privacy.blur`) or `privacy.real_data` is true. Cover those items, nothing else is searched for.
 Inputs: the raw clips (`#events.clips[sid].file`; several scenes may share one take), `project.json#events` (sensitive bboxes with times), the `SENSITIVE` list in `app-map.md`, `demo.yaml` (`privacy.blur`: extra items to always blur; `privacy.real_data`; read with `config.py --slug <slug> get privacy`).
 Load skill `media-specs` (blur strength, padding, region schema).
 
@@ -22,14 +23,14 @@ Toolkit interpreter: `python ${CLAUDE_PLUGIN_ROOT}/scripts/setup_tools.py --pyth
 3. Write `#blur` (shape: `media-specs` project.json schemas; `space:"source"`, `time:"scene"`: marker times as they are, `margin_ms` too, no timeline needed: the render follows any speed, segment or cut by itself; data still on screen at `scene_end` may be shown longer, check-blur then asks for a later `t_end`) to a temp json and `python ${CLAUDE_PLUGIN_ROOT}/scripts/project.py --slug <slug> set blur --as privacy --file <json>`.
 4. Check coverage, geometric and deterministic (milliseconds, no OCR): `python ${CLAUDE_PLUGIN_ROOT}/scripts/project.py --slug <slug> check-blur`. Exit 1: fix every `gaps` / `weak` row and repeat; an `invalid` row goes to its `owner` in `notes` (bbox empty or off-frame: capture-operator; scene running into another scene's footage: sync-editor), do not guess a box; exit 2 naming `#timeline` = sync-editor. `measure` markers are not sensitive.
 5. Placement check by eye (bounded: one frame per region, at its `t_start`): extract the raw frame at clip time `t + #events.clips[sid].offset_ms` with ffmpeg and draw the region boxes (`-vf drawbox=x=X:y=Y:w=W:h=H:color=red:t=3`, box + `pad`) into `media/preview/<id>.png`; look that the sensitive text sits inside the box (a DPI/scale error shows here, not in the geometric check). Shifted box: `invalid` for capture-operator.
-6. Flow runner: open **every** `.demo/<slug>/run/transitions-NN.png` when present. Names and pictures are never auto-detected, and items may flash while a page loads or sit dimmed behind a sheet.
-7. Data that shows with no marker (on those sheets or your frames, e.g. a name, an avatar, a toast): add a region now, and return it in `notes` for the director to send back to scene-automator, which adds it to `sensitive` (an item without a marker is not checked by `check-blur`).
+6. Flow runner: open the `.demo/<slug>/run/transitions-NN.png` sheets: a named item may flash while a page loads or sit dimmed behind a sheet.
+7. A named item that shows with no marker (on those sheets or your frames): add a region now, and return it in `notes` for the director to send back to scene-automator, which adds it to `sensitive` (an item without a marker is not checked by `check-blur`).
 
 ### Outputs
 `project.json#blur`; preview frames only under `.demo/<slug>/media/preview/` for checking.
 
 ### Does not
-Generate fake data, edit the app or script, export or burn the blur into the video (render-engineer does), or decide what is sensitive beyond app-map, `privacy.blur` and visible PII.
+Generate fake data, edit the app or script, export or burn the blur into the video (render-engineer does), or decide what to hide beyond `privacy.blur` (with `real_data`: also the app-map `SENSITIVE` list and visible PII).
 
 ### Verification
 `check-blur` exits 0 (paste its `tracks`, `frames_checked` and `pass` in `facts`); one placement frame per region looked at; every transition sheet opened (flow); `python ${CLAUDE_PLUGIN_ROOT}/scripts/project.py --slug <slug> get blur` returns the regions.

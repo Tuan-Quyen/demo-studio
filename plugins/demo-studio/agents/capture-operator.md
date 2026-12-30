@@ -19,9 +19,9 @@ Recording performs real actions: run only when the brief says recording is confi
 ## flow.json (Android)
 Load `platform-automation` `references/flow.md` and, for DND / demo mode / show touches, the mobile reference. No recorder of your own, never edit `flow.json`.
 1. `flow_run.py .demo/<slug>/flow.json run --record --approved <ids from the brief>` (omit `--approved` when there are none; `--repeat` only as above).
-2. Otherwise: exit 20: retry at most 2 times (`--from <first step of the failed scene>`, app on that scene's first screen), then `blocked`. Exit 10 or 2: `blocked` with `run/fail.txt`, `next: scene-automator`. Put `danger_none` words from `summary.json` in `facts`.
-3. Review `run/summary.json` (`missing_scenes`, `warnings`, `not_seen`, `offset`), `run/events.json`, one mid-scene frame per clip, and **every** `run/transitions-NN.png`. Step screenshots alone are not enough and the regex scan never catches names: look for names, faces, avatars, order data, notifications, including ones that flash while a page loads.
-4. A private item with no `sensitive` marker -> `blocked`: give step id, sheet and what it is (no value), `next: scene-automator` (adds a `sensitive` entry, re-run); list it for privacy too.
+2. Otherwise: exit 20: retry at most 2 times (`--from <first step of the failed scene>`, app on that scene's first screen), then `blocked`. Exit 10 or 2: `blocked` with `run/fail.txt`, `next: scene-automator`. Put `danger_none` words from `summary.json` in `facts`. After a failed record, `run/events.json` may still be the earlier complete result (`ok: false`, `partial`): do not write it to `#events` as this run's.
+3. Review `run/summary.json` (`missing_scenes`, `warnings`, `not_seen`, `offset`), `run/events.json`, one mid-scene frame per clip. Only when the brief names something to hide: open **every** `run/transitions-NN.png` too (step screenshots alone miss what flashes while a page loads).
+4. An item the brief names to hide with no `sensitive` marker -> `blocked`: give step id, sheet and what it is (no value), `next: scene-automator` (adds a `sensitive` entry, re-run); list it for privacy too.
 5. Write `#events`: `python ${CLAUDE_PLUGIN_ROOT}/scripts/project.py --slug <slug> set events --as capture-operator --file .demo/<slug>/run/events.json`. Offset `confidence` not `high`: check one tap frame and tell privacy to widen `margin_ms`.
 
 ## Steps (scene scripts)
@@ -39,7 +39,7 @@ Load `platform-automation` `references/flow.md` and, for DND / demo mode / show 
 Modify flows or scripts, pick selectors, approve steps, retry step failures, blur, trim, or add audio.
 
 ## Verification
-Every scene has a clip (scripts: ffprobe duration within 5% of expected), no black or frozen segment beyond the `media-specs` thresholds, `python ${CLAUDE_PLUGIN_ROOT}/scripts/project.py --slug <slug> get events` lists markers for every scene, w/h/fps in `#events` equal the `ffprobe` values, no marker has an off-frame bbox or a null one outside the cases in step 3; flow: every transition sheet was opened.
+Every scene has a clip (scripts: ffprobe duration within 5% of expected), no black or frozen segment beyond the `media-specs` thresholds, `python ${CLAUDE_PLUGIN_ROOT}/scripts/project.py --slug <slug> get events` lists markers for every scene, w/h/fps in `#events` equal the `ffprobe` values, no marker has an off-frame bbox or a null one outside the cases in step 3; flow with something to hide: every transition sheet was opened.
 **Mandatory full-frame check (every clip):** extract one mid-scene frame (`ffmpeg -nostdin -y -ss <mid> -i clip -frames:v 1 f.png`) and look at it. Test for Playwright's padding specifically: the bottom-right 200x200 (`crop=200:200:iw-200:ih-200`, mean RGB per channel and stddev) is near-uniform grey (R, G and B each 128 +-8, stddev < 3) **and** the adapter's `recordVideo` size is larger than the viewport. A dark or flat app background is legitimate: uniformity alone is not a failure. Padding = `blocked` (adapter bug: size must equal the viewport; fix, re-record). Put the frame paths and the mean RGB / stddev numbers in the handoff `facts`.
 
 ## Handoff
@@ -48,7 +48,7 @@ End your reply with exactly this block (`status` is `blocked` for a failure you 
 ### Handoff · capture-operator
 status: done | needs-input | blocked
 wrote: media/*.raw.*, project.json#events
-facts: clips (ffprobe w x h @ fps, duration), markers per scene, retries used, full-frame evidence per clip (frame path + bottom-right mean RGB/stddev, recordVideo size vs viewport), real vs expected duration; flow: transition sheets viewed, `unsampled`, offset shift + confidence, not_seen; consequential steps performed
+facts: clips (ffprobe w x h @ fps, duration), markers per scene, retries used, full-frame evidence per clip (frame path + bottom-right mean RGB/stddev, recordVideo size vs viewport), real vs expected duration; flow: transition sheets viewed (when hiding), `unsampled`, offset shift + confidence, not_seen; consequential steps performed
 next: privacy (or scene-automator when blocked)
 notes: <issues; questions with options + recommended default>
 ```

@@ -9,7 +9,7 @@ Act as demo-director: read `${CLAUDE_PLUGIN_ROOT}/agents/demo-director.md` and r
 Empty request → ask which scenes changed, then stop.
 
 1. **RECORD confirmation** for those scenes first (director file; a consequential step is asked again).
-2. scene-automator fixes them → dry-run PASS → capture-operator re-shoots only those scenes → privacy → **G2** for them.
+2. scene-automator fixes them → dry-run PASS → capture-operator re-shoots only those scenes (→ privacy when hiding is on) → **G2** for them.
 3. sync-editor → (motion-designer ∥ caption-writer ∥ sound-mixer, those that apply) → render-engineer → demo-qa.
 4. **G3: show the result, wait for approval.**
 

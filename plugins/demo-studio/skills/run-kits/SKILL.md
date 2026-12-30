@@ -14,7 +14,7 @@ Plugin files: `${CLAUDE_PLUGIN_ROOT}/…`. Commands: `/demo-studio:<name>`. Only
 | `demo-director` | classify request, pick pipeline, delegate, keep resume point, record the user's decisions; after gate GA only, place approved art in the repo | `.demo/STATE.md`, user decisions in `demo.yaml`, repo files after GA | opus |
 | `toolsmith` | `suggest` (read-only): what a stage needs, options, plan · `install`: only the approved features | `.demo/.venv`, `toolkit.json` | haiku |
 | `demo-strategist` | content stage: audience, goal, message, CTA, flows (prose), platform and length | `brief.md`, `demo.yaml` (create) | inherit |
-| `app-scout` | explore app, check it matches `platform` in `demo.yaml`, map flows/selectors, flag sensitive elements | `app-map.md` | inherit |
+| `app-scout` | explore app, check it matches `platform` in `demo.yaml`, map flows/selectors | `app-map.md` | inherit |
 | `storyboarder` | scenes and shots: on-screen action, camera intent, duration | `storyboard.md` | opus |
 | `scriptwriter` | per-scene narration and, for `step_band`, the Band copy, in `language`, to fit the recording | `narration.md` | opus |
 | `localizer` | only when `language` ≠ `voice.language`: translate narration and Band copy, UI-term glossary, lexicon proposals, on-screen strings | `localization.md`, `narration.<voice.language>.md` | inherit |
@@ -22,7 +22,7 @@ Plugin files: `${CLAUDE_PLUGIN_ROOT}/…`. Commands: `/demo-studio:<name>`. Only
 | `voice-producer` | voice samples, then TTS or own-voice VO per scene (skill `voice-over`), measure duration | `media/sNN.vo.wav`, `#voice` | haiku |
 | `scene-automator` | action-only scene scripts at natural pace, `mark()`, dry-run | android: `flow.json` (+ `run/`) · others: `scenes.<platform>.*`, `demo_ctx.py`, `mobile_driver.py` (copy, ios) | inherit |
 | `capture-operator` | record the script unmodified, collect markers, save raw clips, look at the footage | `media/*.raw.*`, `#events` | haiku |
-| `privacy` | recordings: blur regions over time (email, name, amount, token), looking at the footage even with no marker; art: audit only, never blurs or edits it; no fake data, no video | `#blur`, `#privacy` | haiku |
+| `privacy` | recordings, only when the user named something to hide: blur regions over time; art: audit only, never blurs or edits it; no fake data, no video | `#blur`, `#privacy` | haiku |
 | `sync-editor` | fit clips to the VO, else to the text or storyboard: pad, trim, cut, speed | `#timeline` | inherit |
 | `motion-designer` | zoom/pan on click, highlights, callouts, speed labels, title cards, device frames | `#motion` | inherit |
 | `caption-writer` | caption cues (word-timed with voice), step band text | `#captions` | haiku |
@@ -43,7 +43,7 @@ Plugin files: `${CLAUDE_PLUGIN_ROOT}/…`. Commands: `/demo-studio:<name>`. Only
 |---|---|---|
 | 1 content | goal, audience, platform, approximate length, flows to show | demo-strategist → **G1** |
 | (prepare) | nothing, unless something comes up | app-scout → storyboarder (shot list) |
-| 2 record | **RECORD** confirmation: shot list, device, account, sample data, what to hide, ids of consequential steps (send / pay / delete / post) | scene-automator → capture-operator → privacy (`#blur`) → **G2**: approve / re-record scenes / edit storyboard |
+| 2 record | **RECORD** confirmation: shot list, device, account, sample data, anything to hide (default nothing), ids of consequential steps (send / pay / delete / post) | scene-automator → capture-operator → (privacy `#blur`, only when `privacy.blur` or `privacy.real_data` is set) → **G2**: approve / re-record scenes / edit storyboard |
 | 3 captions | captions or not, form (sidecar, overlay, band, `step_band`), language, band colours | scriptwriter → (localizer) → **text** |
 | 4 voice | voice or not, engine, voice (after samples), rate, pronunciation | (text, if not yet written and confirmed) → voice-producer |
 | 5 timing | nothing; only if the result is >10% off `length_s` | sync-editor |
@@ -104,7 +104,7 @@ Consequential steps (send / pay / delete / post, and keys that submit) are never
 
 A rehearsal stops before the first such step (`REHEARSED up to ..; not rehearsed: ..`), so that step and everything after it runs for the first time while recording. A refusal (exit 2, `error_class: approval`, `performed: [ids]`) → the director asks the user, never decides. Source: `platform-automation` and its `references/flow.md`.
 
-Android: the script is `.demo/<slug>/flow.json`, run by `scripts/flow_run.py` (`check | preflight | run [--record] [--from] [--to] [--approved ids]`; exit 0, 2 bad flow or approval refusal, 10 step, 20 environment); outputs `run/` (`steps.jsonl`, `sheet.png`, `sensitive.json`, `summary.json`, `events.json`, `transitions-NN.png`) and `media/take-N.raw.mp4`; capture-operator and privacy look at the transition sheets. Other platforms: `scenes.<platform>.*`, recorded without voice.
+Android: the script is `.demo/<slug>/flow.json`, run by `scripts/flow_run.py` (`check | preflight | run [--record] [--from] [--to] [--approved ids]`; exit 0, 2 bad flow or approval refusal, 10 step, 20 environment); outputs `run/` (`steps.jsonl`, `sheet.png`, `sensitive.json`, `summary.json`, `events.json`, `transitions-NN.png`; `partial.json` after a failed record: the scenes `--from` builds on, while `events.json` still holds the last complete result, so check `summary.json` `ok`; exit 20 with "record this scene again" → capture-operator records that scene with `--from`, asking first when it holds a consequential step) and `media/take-N.raw.mp4`; capture-operator and privacy look at the transition sheets. Other platforms: `scenes.<platform>.*`, recorded without voice.
 
 Shared contract (`mark()`, recorder adapters) lives in skill `platform-automation`.
 

@@ -81,8 +81,8 @@ targets:
   caption_offset_ms: 200   # max caption start offset from the voice, ms, 0-2000. Default: 200
 
 privacy:
-  blur: []           # extra things to always blur, e.g. ["customer email", "API token"]. Default: []
-  real_data: false   # true = the app shows real personal data (mark every element; demo-qa looks harder for unmarked leaks). Default: false
+  blur: []           # what to hide in the video, e.g. ["customer email"]. Default: [] = nothing is blurred
+  real_data: false   # true = the app shows real people's data: hide it all (slower). Default: false = test data
 
 install:
   approved: []       # toolkit features you approved, e.g. [remotion]. Default: []

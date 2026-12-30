@@ -658,6 +658,8 @@ def check_blur(data):
     events, blur = data.get("events"), data.get("blur")
     if not isinstance(events, dict) or not isinstance(events.get("clips"), dict):
         raise CliError(2, "#events with clips is required (owner capture-operator)")
+    if blur is None and not any(m.get("type") == "sensitive" for m in events.get("markers") or []):
+        blur = {}  # hiding is opt-in: nothing was asked to be hidden
     if not isinstance(blur, dict):
         raise CliError(2, "#blur is required (owner privacy)")
     clips = events["clips"]
