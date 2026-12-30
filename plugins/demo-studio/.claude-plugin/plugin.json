@@ -2,7 +2,7 @@
   "name": "demo-studio",
   "displayName": "Demo Studio",
   "version": "0.5.1",
-  "description": "A team of 19 agents that plans, records, edits and packages narrated, captioned, privacy-safe demo videos for web, desktop and mobile apps.",
+  "description": "A team of 19 agents that plans, records, edits and packages privacy-safe demo videos (voice-over and captions optional) for web, desktop and mobile apps.",
   "author": {
     "name": "ctuanquyen97"
   },

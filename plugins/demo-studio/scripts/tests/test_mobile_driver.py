@@ -113,6 +113,13 @@ class AndroidActions(unittest.TestCase):
             d.tap((1, 1))
         self.assertEqual(cm.exception.error_class, "environment")
 
+    def test_failed_type_does_not_echo_the_value(self):
+        d, _ = self.driver(rc=1)
+        with self.assertRaises(md.EnvError) as cm:
+            d.type("Sup3rSecret")
+        self.assertNotIn("Sup3rSecret", str(cm.exception))
+        self.assertIn("11 chars", str(cm.exception))
+
     def test_dump_error_retries_then_environment(self):
         r = FakeRunner({"uiautomator dump": "ERROR: could not get idle state."})
         d = md.AndroidDriver(None, r)

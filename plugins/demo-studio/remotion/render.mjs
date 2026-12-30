@@ -3,14 +3,15 @@
 // this folder there and installs node_modules next to it; the plugin never keeps node_modules).
 //
 //   node render.mjs --project .demo/<slug>/project.json --ratio 16x9 --out .demo/<slug>/media/final-16x9.mp4
-//        [--audio .demo/<slug>/media/render/mix.wav] [--burn-in] [--layout overlay|band]
+//        [--audio .demo/<slug>/media/render/mix.wav] [--burn-in] [--layout overlay|band|step_band] [--band-accent/--band-from/--band-to #RRGGBB]
 //        [--level none|basic|cinematic] [--bg #0B1020] [--from-ms A --to-ms B] [--still MS]
 //        [--props-out FILE] [--props-only]
 //   node render.mjs --art --size WxH --layer FILE[@X,Y,W,H] [--layer ...] --out FILE.png
 //        [--bg #RRGGBB|transparent] [--check-only]
 //
-// Reads #timeline, #events.clips, #blur, #motion and #captions, maps every time to the final timeline
-// (media-specs "Spaces and time") and renders blur + motion + captions + audio in ONE pass.
+// Reads #timeline, #events.clips, #blur, #motion and #captions and renders blur + motion + captions +
+// audio in ONE pass. Times are on the final timeline, except #blur, which stays in scene ms and is
+// evaluated at the clip time of the frame shown (media-specs "Spaces and time", src/timemap.mjs).
 // --still MS writes one PNG frame; --from-ms/--to-ms renders a preview range; --props-only prints
 // the normalized props and exits (no Remotion needed).
 // --art (raster mode) draws .svg/.png layers bottom to top into ONE PNG; it needs no project.json and
@@ -25,6 +26,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {BAND_DEFAULTS, cueProblem, isHex} from './src/band.mjs';
+import {segmentProblems} from './src/timemap.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SIZES = {'16x9': [1920, 1080], '9x16': [1080, 1920], '1x1': [1080, 1080]};
@@ -93,30 +96,41 @@ export function buildProps(project, slugDir, opts) {
       w: c.w,
       h: c.h,
       inMs: s.in ?? 0,
+      outMs: Number.isFinite(s.out) ? s.out : null,
       speed: s.speed || 1,
       start: s.start,
       end: s.end,
       fps: c.fps,
-      offset: c.offset_ms ?? 0,
+      offsetMs: c.offset_ms ?? 0,
+      segments: Array.isArray(s.segments) // any other value is refused below (segmentProblems)
+        ? s.segments.map((g) => ({inMs: g?.in, outMs: g?.out, start: g?.start, end: g?.end, speed: g?.speed}))
+        : null,
     };
   });
+  const fpsList = scenes.map((s) => s.fps).filter(Boolean);
+  const fps = fpsList.length ? Math.min(...fpsList) : 25; // never fake a higher fps
+  const ids = new Set();
+  for (const s of tl.scenes) {
+    if (ids.has(s.id)) throw new UsageError(`#timeline scene ${s.id}: duplicate scene id`);
+    ids.add(s.id);
+    const problems = segmentProblems(s, fps);
+    if (problems.length) throw new UsageError(`#timeline scene ${s.id}: ${problems.join('; ')}`);
+  }
   const byId = Object.fromEntries(scenes.map((s) => [s.id, s]));
-  // #blur is scene-relative: final = start + (t + offset_ms - in) / speed
-  const toFinal = (sc, t) => sc.start + (t + sc.offset - sc.inMs) / sc.speed;
+  // #blur stays in scene ms (margin and keyframes too), exactly as project.py check-blur reads it.
   const blur = (project.blur?.regions || []).map((r, i) => {
-    const sc = byId[r.scene];
-    if (!sc) throw new UsageError(`#blur region ${r.id || i} names unknown scene ${r.scene}`);
+    if (!byId[r.scene]) throw new UsageError(`#blur region ${r.id || i} names unknown scene ${r.scene}`);
     const m = r.margin_ms ?? 0;
     return {
       id: r.id || `b${i + 1}`,
       scene: r.scene,
-      start: toFinal(sc, r.t_start) - m,
-      end: toFinal(sc, r.t_end) + m,
+      start: r.t_start - m,
+      end: r.t_end + m,
       bbox: r.bbox,
       pad: r.pad ?? 0,
       mode: r.mode === 'pixelate' ? 'pixelate' : 'boxblur',
       strength: r.strength ?? 25,
-      keyframes: r.keyframes ? r.keyframes.map((k) => ({t: toFinal(sc, k.t), bbox: k.bbox})) : null,
+      keyframes: r.keyframes ?? null,
     };
   });
   const level = opts.level || project.motion?.level || 'basic';
@@ -126,6 +140,13 @@ export function buildProps(project, slugDir, opts) {
       : (project.motion?.effects || []).filter(
           (e) => !e.params?.aspects || e.params.aspects.includes(ratio),
         );
+  for (const e of effects) {
+    if (e.type !== 'spotlight') continue;
+    const b = e.params?.bbox;
+    if (!(Array.isArray(b) && b.length === 4 && b.every(Number.isFinite) && b[2] > 0 && b[3] > 0)) {
+      throw new UsageError(`#motion spotlight at ${e.t_start} ms (scene ${e.scene}) needs params.bbox [x, y, w, h]`);
+    }
+  }
   // title_card params.image: a project-relative PNG/JPG inside the slug folder; a missing file is exit 2.
   for (const e of effects) {
     if (e.type !== 'title_card' || e.params?.image === undefined || e.params?.image === null) continue;
@@ -137,16 +158,22 @@ export function buildProps(project, slugDir, opts) {
     if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) throw new UsageError(`title_card image not found: ${img}`);
     e.params = {...e.params, image: img};
   }
-  const cues = opts.burnIn
-    ? (project.captions?.cues || []).map((c) => ({
-        start: c.t_start,
-        end: c.t_end,
-        pos: c.pos === 'top' ? 'top' : 'bottom',
-        lines: c.lines || [],
-      }))
-    : [];
-  const fpsList = scenes.map((s) => s.fps).filter(Boolean);
-  const fps = fpsList.length ? Math.min(...fpsList) : 25; // never fake a higher fps
+  const layout = ['band', 'step_band'].includes(opts.layout) ? opts.layout : 'overlay';
+  if (layout === 'step_band' && !opts.burnIn) throw new UsageError('--layout step_band needs --burn-in (the band is the captions)');
+  const band = {};
+  for (const [k, given] of [['accent', opts.bandAccent], ['from', opts.bandFrom], ['to', opts.bandTo]]) {
+    band[k] = given ?? BAND_DEFAULTS[k];
+    if (!isHex(band[k])) throw new UsageError(`--band-${k} must be #RRGGBB, got ${band[k]}`);
+  }
+  const cues = (opts.burnIn ? project.captions?.cues || [] : [])
+    .map((c, i) => {
+      const why = cueProblem(c, layout);
+      if (why) throw new UsageError(`#captions cue ${c?.i ?? i + 1}: ${why}`);
+      return layout === 'step_band'
+        ? {start: c.t_start, end: c.t_end, pill: c.pill, head: c.head, sub: c.sub ?? ''}
+        : {start: c.t_start, end: c.t_end, pos: c.pos === 'top' ? 'top' : 'bottom', lines: c.lines};
+    })
+    .sort((a, b) => a.start - b.start);
   const durationMs = tl.total_s ? Math.round(tl.total_s * 1000) : Math.max(...scenes.map((s) => s.end));
   const [width, height] = SIZES[ratio];
   let audio = null;
@@ -165,10 +192,11 @@ export function buildProps(project, slugDir, opts) {
     durationMs,
     ratio,
     level,
-    layout: opts.layout === 'band' ? 'band' : 'overlay',
+    layout,
+    band,
     bg: opts.bg || '#0B1020',
     audio,
-    scenes: scenes.map(({fps: _f, offset: _o, ...s}) => s),
+    scenes: scenes.map(({fps: _f, ...s}) => s),
     blur,
     effects,
     cues,
@@ -412,6 +440,9 @@ async function main(argv) {
     audio: a.audio,
     burnIn: Boolean(a['burn-in']),
     layout: a.layout,
+    bandAccent: a['band-accent'],
+    bandFrom: a['band-from'],
+    bandTo: a['band-to'],
     level: a.level,
     bg: a.bg,
   });

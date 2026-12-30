@@ -1,10 +1,10 @@
 # Demo Studio
 
-<img src="docs/images/hero.png" alt="Demo Studio: a team of 19 agents. Narrated, captioned, privacy-safe demo videos for web, desktop, Android and iOS. You approve at three gates." width="100%">
+<img src="docs/images/hero.png" alt="Demo Studio: a team of 19 agents. Privacy-safe demo videos for web, desktop, Android and iOS, with voice, captions and music as you choose. You approve at three gates." width="100%">
 
-A [Claude Code](https://claude.com/claude-code) plugin: a team of 19 agents that plans, records, edits and packages narrated, captioned, privacy-safe demo videos for **web, desktop, Android and iOS** apps, and makes marketing images (SVG + PNG) from a doc such as this README.
+A [Claude Code](https://claude.com/claude-code) plugin: a team of 19 agents that plans, records, edits and packages privacy-safe demo videos (voice-over, captions and music as you choose) for **web, desktop, Android and iOS** apps, and makes marketing images (SVG + PNG) from a doc such as this README.
 
-You describe what to demo. The team writes the brief, storyboard and narration, records the app, blurs sensitive data, syncs the voice-over, adds motion and captions, mixes audio, renders 16:9 / 9:16 / 1:1 and checks the result. You approve at three gates.
+You describe what to demo. The team writes the brief and storyboard, records the app, blurs sensitive data, then adds what you choose (captions, voice-over, motion, music), renders 16:9 / 9:16 / 1:1 and checks the result. Each choice is asked when its stage starts, not all up front. You approve at three gates.
 
 This repo is a plugin marketplace (`demo-record-teams`) that ships one plugin: `plugins/demo-studio/` (v0.5.1).
 
@@ -33,18 +33,24 @@ This repo is a plugin marketplace (`demo-record-teams`) that ships one plugin: `
 /demo-studio:new Show how a new user creates a project in Acme Tasks, for first-time admins, web
 ```
 
-The director picks the steps and pauses at three gates:
+The director runs the stages in order, asks each stage's choices when it starts (recommended first; you can answer "use the recommended choices for the remaining stages"), and pauses at three gates:
 
-| Gate | You approve | Before |
+| Stage | What you decide then | Then |
 |---|---|---|
-| **G1** | the brief (audience, goal, message, CTA) and `demo.yaml` (length, platform, formats, voice, motion level) | anything is planned |
-| **G2** | storyboard + narration (+ the key art previews in `new`/`script`) | any recording |
-| **G3** | the final renders and the QA verdict | packaging |
-| **GA** | (only `/demo-studio:art`, no video) the marketing images and their QA verdict | anything is copied into your repo |
+| 1 content | goal, audience, platform, approximate length, flows | **G1**: approve the brief |
+| 2 record | RECORD confirmation: shot list, device, account, sample data, what to hide, every send / pay / delete / post step (these act for real, once) | recording, privacy, **G2**: approve the recorded draft |
+| 3 captions | text on screen or not: sidecar, overlay, band or step band; language; colours | you confirm the text |
+| 4 voice | voice or not; engine; voice from samples; rate | (confirm the text if not done) |
+| 5 timing | nothing, unless the result is far from the wanted length | |
+| 6 effects | motion level, render engine, aspect ratios, key-art style | you approve the art |
+| 7 music | music or not, your own file, level | |
+| 8 output | nothing | **G3**: approve the finals, then packaging |
 
-<img src="docs/images/pipeline.png" alt="Pipeline order, one character per stage: brief, gate G1, app-map, storyboard + narration (+ localize), key art, gate G2, voice, scene scripts, capture, blur and timeline in parallel, motion, captions and mix in parallel, render, QA, gate G3, packaging. You approve at three gates.">
+Voice, captions, music and effects never re-record the app. `GA` (only `/demo-studio:art`, no video) approves the marketing images before anything is copied into your repo.
 
-Pipeline order before recording: brief → app-map → storyboard + narration (+ localize) → key art (style question → art-designer → privacy audit → demo-qa) → G2 → voice → scene scripts. After recording: capture → (privacy ∥ sync-editor) → (motion-designer ∥ caption-writer ∥ sound-mixer) → render → QA. Captions and mix need the timeline, so they never run before sync-editor. Web recordings are 25 fps at the viewport size (a Playwright limit); the render upscales and keeps the source fps.
+<img src="docs/images/pipeline.png" alt="Pipeline order, one character per stage: brief, gate G1, app-map, storyboard, RECORD confirmation, scene scripts, capture, blur, gate G2, narration (+ localize), voice, timeline, key art, then motion, captions and mix in parallel, render, QA, gate G3, packaging. You approve at three gates and choose captions, voice and music stage by stage.">
+
+Agent order: brief → app-map → storyboard → RECORD confirmation → scene scripts → capture → privacy → G2 → narration / Band copy (+ localize) → voice → sync-editor → key art (style question → art-designer → privacy audit → demo-qa) → (motion-designer ∥ caption-writer ∥ sound-mixer) → render → QA. Motion, captions and mix need the timeline, so they never run before sync-editor. Android scenes are a declarative `flow.json` run by `scripts/flow_run.py`; other platforms use scene scripts. Web recordings are 25 fps at the viewport size (a Playwright limit); the render upscales and keeps the source fps.
 
 Already have a script? `/demo-studio:shoot`. Lost your place? `/demo-studio:run` with no argument resumes from `.demo/STATE.md`.
 
@@ -56,10 +62,10 @@ All are `/demo-studio:<name>`.
 |---|---|
 | `run [request]` | Any demo-video request; the director picks the pipeline. Empty = resume. |
 | `new <what, audience, platform>` | Make a video from scratch, brief to final render (G1, G2, G3). |
-| `script <what to demo>` | Pre-production only: brief, storyboard, narration (G1, G2). |
-| `shoot [slug]` | From an approved script to the rendered, QA-checked video (needs G2, ends at G3). |
+| `script <what to demo>` | Pre-production only: brief and storyboard (G1, storyboard approval). |
+| `shoot [slug]` | From an approved storyboard to the rendered, QA-checked video (G2, G3). |
 | `rerecord <scenes and what changed>` | Re-shoot scenes after a UI change, then re-render. |
-| `revoice <what to change>` | Change narration text, voice or language, then re-render. |
+| `revoice <what to change>` | Change or add narration, voice or language, then re-render; never re-records. |
 | `cut <ratio and/or length>` | Add an aspect-ratio variant (9:16, 1:1, 16:9) or a shorter cut. |
 | `fix [symptom]` | Fix a problem in the finished video; empty = read QA report and render checks. |
 | `review <video path or slug>` | Inspect an existing video without changing it. |
@@ -71,23 +77,23 @@ All are `/demo-studio:<name>`.
 
 Only `demo-director` runs pipelines; the others each do one job and write only their own files.
 
-<img src="docs/images/roster.png" alt="A team of 19 agents in pipeline order, three per row, each with its character and one job: demo-director (highlighted, the only one that runs pipelines), toolsmith, demo-strategist, app-scout, storyboarder, scriptwriter, localizer, art-designer, voice-producer, scene-automator, capture-operator, privacy, sync-editor, motion-designer, caption-writer, sound-mixer, render-engineer, demo-qa, packager. Image is 1280x1600.">
+<img src="docs/images/roster.png" alt="A team of 19 agents, three per row, each with its character and one job: demo-director (highlighted, the only one that runs pipelines), toolsmith, demo-strategist, app-scout, storyboarder, scriptwriter, localizer, art-designer, voice-producer, scene-automator, capture-operator, privacy, sync-editor, motion-designer, caption-writer, sound-mixer, render-engineer, demo-qa, packager.">
 
 | Agent | One job | Model |
 |---|---|---|
 | `demo-director` | Classify the request, pick the pipeline, delegate, gate you, keep the resume point | opus |
 | `toolsmith` | Suggests the tools a stage needs (read-only); installs only what you approved | haiku |
-| `demo-strategist` | Audience, goal, message, CTA; creates `demo.yaml` | inherit |
+| `demo-strategist` | Audience, goal, message, CTA, flows; creates `demo.yaml` | inherit |
 | `app-scout` | Explore the app, check platform, map flows and selectors, flag sensitive elements | inherit |
 | `storyboarder` | Scenes and shots: on-screen action, camera intent, duration | opus |
-| `scriptwriter` | Narration per scene within a word budget (`demo-storytelling` formula), in the source `language` | opus |
+| `scriptwriter` | Narration per scene (and step band text) that fits the recording, in the source `language` | opus |
 | `localizer` | When `language` differs from `voice.language`: translated narration, UI-term glossary, lexicon proposals, on-screen strings | inherit |
 | `voice-producer` | Text-to-speech per scene; measure durations | haiku |
-| `scene-automator` | Action-only scene scripts with voice-over pauses; dry-run | inherit |
-| `capture-operator` | Run the scripts unmodified under the recorder; save raw clips | haiku |
+| `scene-automator` | Scene scripts at natural pace (`flow.json` on Android); rehearsal | inherit |
+| `capture-operator` | Record the scripts unmodified; save raw clips and look at the footage | haiku |
 | `privacy` | Decide blur regions over time (no fake data); audits key art for private data, never edits it | haiku |
-| `sync-editor` | Align clips with voice-over: pad, trim, speed | inherit |
-| `motion-designer` | Zoom/pan on clicks, highlights, callouts, title cards, device frames | inherit |
+| `sync-editor` | Fit clips to the voice-over, else to the on-screen text: pad, trim, cut, speed | inherit |
+| `motion-designer` | Zoom/pan on clicks, highlights, spotlight, callouts, speed labels, title cards, device frames | inherit |
 | `caption-writer` | Word-timed captions | haiku |
 | `sound-mixer` | Music, ducking, loudness (default -14 LUFS, -1 dBTP; set in `demo.yaml`) | haiku |
 | `render-engineer` | One-pass render to 16:9, 9:16, 1:1; measure the result | haiku |
@@ -95,7 +101,7 @@ Only `demo-director` runs pipelines; the others each do one job and write only t
 | `art-designer` | Marketing images from `brief.md` or a source doc (standalone `roster` is 1280x1600, taller than the rest): static SVG + PNG, text only from repo files; proposes where to place them | inherit |
 | `packager` | Thumbnail, chapters, title, description, delivery manifest | haiku |
 
-Voice-over is produced **before** scene scripts, so scene pauses fit the real audio durations.
+The app is recorded **before** captions and voice; clips are fitted to them afterwards.
 
 ## Skills
 
@@ -106,7 +112,7 @@ Loaded by agents as needed; you do not call them.
 | `run-kits` | Roster, pipelines and gates, briefs, handoffs, workspace, `/fix` routing, toolkit approval, resume rules |
 | `voice-over` | Voice engines and choice, pronunciation lexicon, natural speech rates, `[pause]`, recording your own voice |
 | `demo-storytelling` | Story structure, hook, CTA, length and word budgets, scene-count rules |
-| `platform-automation` | `mark()` contract, VO-pause and dry-run rules, per-platform references (web, desktop, mobile) |
+| `platform-automation` | `mark()` contract, natural-pace and rehearsal rules, per-platform references (web, desktop, mobile, Android `flow.json`) |
 | `motion-fx` | Motion levels none / basic / cinematic, effect recipes, safe areas, schema |
 | `media-specs` | Encode specs, loudness, caption rules, render-check thresholds, key schemas |
 | `key-art` | Visual rules for marketing images: composition, typography, color, formats, SVG craft, art check list (Q1-Q10), `references/characters.md` (every style shows the roles as chibi characters: your approved images, or vector ones drawn in the style), and `references/styles.md`: the style catalogue (97 keywords in groups A-G, 12 core recipes) behind the style question, and `assets/style-picker.html`, the template of the visual picker page |
@@ -121,7 +127,7 @@ Everything lives in `.demo/` in your project:
   <slug>/
     brief.md  demo.yaml  app-map.md  storyboard.md  narration.md  qa.md  qa-art.md
     art/  <id>.svg  <id>.png  readme-snippet.md  assets/ (your approved character images or sheet + crops)
-    scenes.<platform>.*
+    scenes.<platform>.*  (Android: flow.json  run/)
     project.json  .demo.applied.json
     media/  sNN.raw.*  sNN.vo.wav  final-16x9.mp4  final-9x16.mp4
             final-1x1.mp4  final.vtt  thumb.png
@@ -131,12 +137,12 @@ Only two kinds of video file exist: raw clips and finals. Blur, motion, captions
 
 ### `demo.yaml`: the video's properties (you own it)
 
-`brief.md` holds only prose (audience, goal, message, CTA, out of scope). Everything you can tune lives in `.demo/<slug>/demo.yaml`: `platform`, `length_s`, `formats`, `voice` (engine, name, language, lexicon), `motion.level`, `music` (style, duck_db), `captions` (burn_in, max_chars), `targets` (lufs, true_peak, max_drift_ms, caption_offset_ms), `privacy` (blur, real_data), `install`. The strategist creates it at G1 from `templates/demo.yaml` (every field commented with allowed values and its default); the director records your decisions in it; all other agents only read it.
+`brief.md` holds only prose (audience, goal, message, CTA, flows, out of scope). Everything you can tune lives in `.demo/<slug>/demo.yaml`: `platform`, `length_s`, `formats`, `voice` (engine, including `none`; name, rate, language, lexicon), `motion.level`, `music` (enabled, file, style, duck_db), `captions` (enabled, burn_in, layout `overlay` | `band` | `step_band`, max_chars, band colours), `targets` (lufs, true_peak, max_drift_ms, caption_offset_ms), `privacy` (blur, real_data), `install`. `null` on `voice.engine`, `captions.enabled`, `music.enabled`, `motion.level` or `formats` means not decided yet: you are asked at that stage, nothing is assumed. The strategist creates the file from `templates/demo.yaml` (every field commented with allowed values and its default); the director records your decisions in it; all other agents only read it. Older files still validate (`burn_in: true` counts as captions on, a set `music.style` as music on). `step_band` needs `burn_in: true`; on 9:16 `config.py validate` warns that TikTok/Reels/Shorts buttons cover the band.
 
-Edit it any time. On `/demo-studio:run` (or `/demo-studio:fix`) the director validates it and diffs it against the last snapshot (taken after G1 and after every G3; no snapshot = first run), then re-runs only what your change affects (e.g. `voice.*` re-runs voice and everything after it; `music.*` re-runs the mix; `platform` re-records everything).
+Edit it any time. On `/demo-studio:run` (or `/demo-studio:fix`) the director validates it and diffs it against the last snapshot (taken after G1, after a first decision and after every G3; no snapshot = first run), then re-runs only what your change affects (e.g. `voice.*` re-runs voice and everything after it; `music.*` re-runs the mix; only `platform` re-records). New or changed text is confirmed by you.
 
 ```
-python scripts/config.py --slug <slug> init | validate | get <dotted.path> | diff [--json] | apply | apply-lexicon (--text T | --file F | stdin) [--json]
+python scripts/config.py --slug <slug> init | validate | get <dotted.path> | pending [--stage S] [--json] | diff [--json] | apply [--field F ...] | apply-lexicon (--text T | --file F | stdin) [--json]
 ```
 Stdlib only; a built-in strict parser accepts plain maps, lists and scalars (anything else is an error with the line number). Tests: `python -m unittest discover -s scripts/tests`.
 
@@ -162,11 +168,19 @@ python scripts/project.py --slug <slug> keys
 python scripts/project.py deps voice     # what to re-run if voice changes
 ```
 
-Dependency order: art → privacy, motion, delivery · voice → timeline, captions, mix · events → blur, timeline · timeline → motion, captions, mix · {blur, motion, captions, mix} → checks → delivery. A `length_s` change re-runs storyboarder (G2) → timeline → motion, captions, mix → checks → delivery; voice only if the narration changes. Pronunciation fixes live in `demo.yaml` `voice.lexicon` (written term → spoken spelling, applied to TTS input only; captions keep the written text); a lexicon change re-runs voice.
+Dependency order: art → privacy, motion, delivery · voice → timeline, captions, mix · events → blur, timeline · timeline → motion, captions, mix · {blur, motion, captions, mix} → checks → delivery. A `length_s` change re-runs storyboarder → timeline → motion, captions, mix → checks → delivery; voice only if the narration changes. Pronunciation fixes live in `demo.yaml` `voice.lexicon` (written term → spoken spelling, applied to TTS input only; captions keep the written text); a lexicon change re-runs voice.
 
 ```
 python scripts/project.py owner blur     # privacy
 python scripts/project.py --slug <slug> check-blur   # blur covers every sensitive marker (exit 1 = gap)
+python scripts/project.py --slug <slug> check-timeline   # timeline and segments are consistent (exit 0 ok, 1 problems)
+python scripts/project.py --slug <slug> map-time --scene s01 --t 1300   # scene ms -> final-video ms
+```
+
+A timeline scene may carry `segments` (several speeds and cuts inside one scene); a speed-up or cut that needs it gets an on-screen label.
+
+```
+python scripts/flow_run.py .demo/<slug>/flow.json check | preflight | run [--record] [--approved ids] [--rehearse-danger ids] [--repeat ids]   # Android; exit 0, 2 (bad flow or missing approval), 10, 20
 ```
 
 ## Toolkit
@@ -201,10 +215,11 @@ Every pipeline renders through one Remotion composition that ships with the plug
 
 ```
 node .demo/remotion/render.mjs --project .demo/<slug>/project.json --ratio 16x9 --out .demo/<slug>/media/final-16x9.mp4
-     [--audio .demo/<slug>/media/render/mix.wav] [--burn-in] [--layout overlay|band] [--from-ms A --to-ms B | --still MS]
+     [--audio .demo/<slug>/media/render/mix.wav] [--burn-in] [--layout overlay|band|step_band]
+     [--band-accent HEX --band-from HEX --band-to HEX] [--from-ms A --to-ms B | --still MS]
 ```
 
-Key art (`/demo-studio:art`, and the `art` step of `new`/`script`) uses the same engine in raster mode to turn SVG layers into a PNG: `node .demo/remotion/render.mjs --art --size WxH --layer FILE --out FILE.png`. Your own character images (one per role, approved by you at the style question) are placed as PNG layers with `--layer FILE.png@X,Y,W,H`; the SVGs stay raster-free. Without Remotion the art stays SVG-only.
+Key art (`/demo-studio:art`, and the `art` step of `new`/`shoot`) uses the same engine in raster mode to turn SVG layers into a PNG: `node .demo/remotion/render.mjs --art --size WxH --layer FILE --out FILE.png`. Your own character images (one per role, approved by you at the style question) are placed as PNG layers with `--layer FILE.png@X,Y,W,H`; the SVGs stay raster-free. Without Remotion the art stays SVG-only.
 
 Remotion is free for individuals and companies of up to 3 people; larger companies need a [Remotion company license](https://www.remotion.dev/license). Without Node, or with `remotion` declined, the ffmpeg fallback renders motion none/basic.
 
@@ -218,10 +233,10 @@ Remotion is free for individuals and companies of up to 3 people; larger compani
 | Email, name or amount still visible | privacy |
 | Different look or style of key art | director re-asks the style, then art-designer redoes all items, privacy and demo-qa (art) |
 | Wrong key art, or private data in it | art-designer, then privacy and demo-qa (art) |
-| Wrong click, UI changed, scene broken | scene-automator |
-| Black frame, freeze, bad recording | capture-operator |
+| Wrong click, UI changed, scene broken, missed private item | scene-automator, then capture-operator (RECORD and G2 again) |
+| Black frame, freeze, bad recording | capture-operator (RECORD and G2 again) |
 | Wrong translation, UI term, on-screen text language | localizer, then voice-producer |
-| Awkward narration | scriptwriter, (localizer), then voice-producer |
+| Awkward narration or step band text | scriptwriter, (localizer), then voice-producer |
 | Caption wrong or off | caption-writer |
 | Music too loud, voice too quiet | sound-mixer |
 | Zoom in the wrong place, missing callout | motion-designer |
@@ -232,7 +247,8 @@ Owner unclear: it asks you. Same defect after two attempts: it stops and reports
 ## Privacy
 
 - Real data in the app is **blurred, not replaced**: `privacy` never fakes or swaps content.
-- `app-scout` flags sensitive elements up front; scene scripts report their boxes with `mark()`.
+- `app-scout` flags sensitive elements up front; scene scripts report their boxes with `mark()`. `privacy` looks at the footage even when nothing is marked (a blur check with no markers passes).
+- Nothing runs on your app before the RECORD confirmation; send / pay / delete / post steps run only with your approval of that step. A rehearsal stops before the first of them (so what follows runs for the first time while recording); doing one in rehearsal or a second time needs your explicit answer.
 - Blur coverage is checked geometrically, not by OCR: `project.py check-blur` proves every `mark()`ed sensitive box is covered by a blur region for its whole time on screen (a moving element: the whole path between two marks). It runs in milliseconds and cannot hang.
 - `demo-qa` also looks for leaked personal data by eye before you reach G3.
 

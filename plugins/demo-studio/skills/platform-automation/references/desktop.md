@@ -12,14 +12,27 @@ Common: fixed window size and position (e.g. 1280x720 at 0,0), one display, DND 
 
 ## Common Node core (Electron scenes; same contract as SKILL.md)
 ```js
-class Ctx { constructor(scene, target, voMs, scale=1, origin=[0,0], dry=false){Object.assign(this,{scene,target,voMs,scale,origin,dry}); this.t0=Date.now(); this.virt=0;}
+class Rehearsed extends Error {}
+class Ctx { constructor(scene, target, voMs=0, scale=1, origin=[0,0], dry=false, approved=[], rehearse=[], repeat=[]){  // ids from the brief; voMs: old scripts only
+  Object.assign(this,{scene,target,voMs,scale,origin,dry,approved,rehearse,repeat}); this.t0=Date.now(); this.virt=0;}
   now(){return Math.max(Date.now()-this.t0,this.virt)}
   bb(b){return b&&[Math.round((b.x-this.origin[0])*this.scale),Math.round((b.y-this.origin[1])*this.scale),Math.round(b.width*this.scale),Math.round(b.height*this.scale)]}
   mark(type,b=null,label=''){console.log(JSON.stringify({t:this.now(),scene:this.scene,type,bbox:this.bb(b),label}))}
   sensitive(b,l){this.mark('sensitive',b,l)} sensitiveEnd(l){this.mark('sensitive',null,l)}
+  danger(id,kind){ if(kind==='none') return
+    if(this.dry && !this.rehearse.includes(id)) throw new Rehearsed(id)   // adapter catches, logs, ends the scene
+    if(!this.dry && !this.approved.includes(id)) throw new Error(`${id} (${kind}) is not approved`)
+    const fs=require('fs'), f=require('path').join(__dirname,'run','performed.json')
+    const done=fs.existsSync(f)?JSON.parse(fs.readFileSync(f)).performed:[]   // unreadable file throws: ask the user
+    if(!Array.isArray(done) || !done.every(x=>x && typeof x.id==='string')) throw new Error(`${f} is unreadable`)
+    if(!this.repeat.includes(id) && done.some(x=>x.id===id)) throw new Error(`${id} was already performed`)
+    fs.mkdirSync(require('path').dirname(f),{recursive:true})
+    fs.writeFileSync(f+'.part',JSON.stringify({performed:[...done,{id,danger:kind,at:new Date().toISOString()}]}))
+    fs.renameSync(f+'.part',f) }
   async holdUntil(ms){ if(this.dry){this.virt=Math.max(this.virt,ms);return} const l=ms-this.now(); if(l>0) await new Promise(r=>setTimeout(r,l)) }
+  async pause(ms=600){ await this.holdUntil(this.now()+ms) }
   start(){this.t0=Date.now(); this.mark('scene_start')}
-  async end(){await this.holdUntil(this.voMs+400); this.mark('scene_end')} }
+  async end(){ if(this.voMs) await this.holdUntil(this.voMs+400); else await this.pause(); this.mark('scene_end')} }
 ```
 
 ## Electron (Playwright `_electron`)
@@ -29,7 +42,8 @@ const app = await electron.launch({ args: ['main.js'],
   recordVideo: { dir: 'tmp', size: { width: 1280, height: 720 } } });   // size MUST equal the window size (a larger size pads, see web.md)
 await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setBounds({x:0,y:0,width:1280,height:720}));
 const page = await app.firstWindow();
-const ctx = new Ctx('s02', page, voMs, 1.0); ctx.start();
+// dry, approved, rehearse, repeat: from the adapter's arguments, i.e. the director's brief
+const ctx = new Ctx('s02', page, 0, 1, [0,0], dry, approved, rehearse, repeat); ctx.start(); await ctx.pause();
 const el = page.getByRole('button', { name: 'Export' });
 const b = await el.boundingBox(); ctx.mark('click', b, 'Export button'); await el.click();
 await ctx.end(); await app.close();            // finalize video, then move page.video().path() -> media/s02.raw.webm

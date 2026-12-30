@@ -1,10 +1,10 @@
 import React from 'react';
 import {AbsoluteFill, Audio, Freeze, OffthreadVideo, Sequence, staticFile, useCurrentFrame} from 'remotion';
-import {Callout, Captions, Highlight, Ripple, TitleCard, dipOpacity} from './effects';
+import {Callout, Captions, Highlight, Ripple, Spotlight, TitleCard, dipOpacity} from './effects';
+import {StepBand} from './StepBand';
 import {blurBoxAt, cameraAt, pictureBox, unit} from './layout';
+import {layerFrame, msToFrame} from './timemap.mjs';
 import type {DemoProps, Effect, Point, Scene} from './types';
-
-const msToFrame = (ms: number, fps: number) => Math.round((ms / 1000) * fps);
 
 const isCross = (e: Effect) => e.type === 'fade' && (e.params?.mode ?? 'cross') === 'cross';
 
@@ -22,28 +22,25 @@ const SceneLayer: React.FC<{p: DemoProps; sc: Scene; t: number; lead: number; op
   const pic = pictureBox(p, sc, p.effects);
   const cam = cameraAt(t, sc, p.effects, pic);
   const px = (unit(p) / cam.s0); // 1 output px at 1080p, in source px before zoom
-  // Only the timeline's in..out of the clip may reach the picture (check-blur covers exactly that).
-  // A cross-fade that runs before the scene start or past its end holds the first / last selected
-  // frame instead of playing footage outside in..out. Frames are local to this scene's Sequence.
+  // Only the timeline's in..out (of each segment) of the clip may reach the picture (check-blur covers
+  // exactly that). A cross-fade that runs before the scene start or past its end holds the first / last
+  // selected frame instead of playing footage outside it. Frames are local to this scene's Sequence.
   const local = useCurrentFrame();
-  const fIn = msToFrame(lead, p.fps);
-  const fOut = fIn + Math.max(0, msToFrame(sc.end - sc.start, p.fps) - 1);
-  const hold = local < fIn ? fIn : local > fOut ? fOut : null;
-  // Blur is evaluated at the time of the frame actually shown (held frame included).
-  const tb = Math.min(Math.max(t, sc.start), sc.start + ((fOut - fIn) / p.fps) * 1000);
+  // Which clip frame shows, and `tb`, the scene time blur is evaluated at (held frames included).
+  const {k, from, shown, trimBefore, playbackRate, tb} = layerFrame(sc, local, lead, p.fps);
   const video = (style: React.CSSProperties) => {
     const v = (
-      <Sequence from={fIn} layout="none">
+      <Sequence key={k} from={from} layout="none">
         <OffthreadVideo
           src={staticFile(sc.src)}
-          trimBefore={msToFrame(sc.inMs, p.fps)}
-          playbackRate={sc.speed}
+          trimBefore={trimBefore}
+          playbackRate={playbackRate}
           muted
           style={{position: 'absolute', width: sc.w, height: sc.h, maxWidth: 'none', ...style}}
         />
       </Sequence>
     );
-    return hold === null ? v : <Freeze frame={hold}>{v}</Freeze>;
+    return shown === local ? v : <Freeze frame={shown}>{v}</Freeze>;
   };
   const device = p.effects.some((e) => e.type === 'device_frame' && e.scene === sc.id);
   const mine = p.effects.filter((e) => e.scene === sc.id && t >= e.t_start && t <= e.t_end);
@@ -119,6 +116,14 @@ const SceneLayer: React.FC<{p: DemoProps; sc: Scene; t: number; lead: number; op
         </div>
       </div>
       {mine
+        .filter((e) => e.type === 'spotlight')
+        .map((e, i) => {
+          const [x, y, w, h] = e.params.bbox as number[];
+          const pad = Number(e.params.pad ?? 8); // source px, like bbox
+          const box = {x: cam.left + (x - pad) * cam.s, y: cam.top + (y - pad) * cam.s, w: (w + 2 * pad) * cam.s, h: (h + 2 * pad) * cam.s};
+          return <Spotlight key={`s${i}`} e={e} t={t} p={p} pic={pic} box={box} />;
+        })}
+      {mine
         .filter((e) => e.type === 'callout')
         .map((e, i) => (
           <Callout
@@ -163,7 +168,11 @@ export const DemoVideo: React.FC<DemoProps> = (p) => {
         <TitleCard key={`t${i}`} e={e} t={t} p={p} />
       ))}
       {dip > 0 ? <AbsoluteFill style={{background: '#000', opacity: dip}} /> : null}
-      <Captions cues={p.cues} t={t} p={p} />
+      {p.layout !== 'step_band' ? (
+        <Captions cues={p.cues} t={t} p={p} />
+      ) : titles.length ? null : ( // a title card covers the band too
+        <StepBand t={t} p={p} />
+      )}
       {p.audio ? <Audio src={staticFile(p.audio)} /> : null}
     </AbsoluteFill>
   );

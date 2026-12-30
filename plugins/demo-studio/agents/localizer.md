@@ -14,7 +14,7 @@ Load skills `demo-storytelling` (word budget, spoken style) and `voice-over` (pa
 
 ## Steps
 1. Build the glossary: every UI term, product name and on-screen string from `app-map.md` and the storyboard, each as `keep-as-is` or a translated form, with the reason (what the viewer sees on screen decides: if the UI stays in `language`, keep the label as shown; translate only when the viewer sees the translation).
-2. Translate each scene of `narration.md` into `voice.language`, same `sNN` ids, same meaning and beats, as natural **spoken** language: short sentences (sentence-length rule in `demo-storytelling`), one idea each, no stacked source-language nouns (a common cause of TTS stumbles; rephrase around kept terms), numbers and money written as they are said. Do not read UI labels aloud unless the source does.
+2. Translate each scene of `narration.md` (and its `## Band copy` table, same steps and limits) into `voice.language`, same `sNN` ids, same meaning and beats, as natural **spoken** language: short sentences (sentence-length rule in `demo-storytelling`), one idea each, no stacked source-language nouns (a common cause of TTS stumbles; rephrase around kept terms), numbers and money written as they are said. Do not read UI labels aloud unless the source does.
 3. Fit each scene to its word budget at the `voice.language` rate (`demo-storytelling`); a scene that cannot carry the meaning in budget → `needs-input` (shorten source / lengthen scene), never edit `narration.md` or the storyboard.
 4. Flag lines that read awkwardly when spoken in `notes` with a rewrite.
 5. Collect kept source-language terms (brands, acronyms, UI labels) and propose `voice.lexicon` entries (term → spoken spelling, see `voice-over` section 3) as `needs-input` with a default; the director asks the user and records them. Never invent spellings silently, never write `demo.yaml`.
@@ -25,7 +25,7 @@ Load skills `demo-storytelling` (word budget, spoken style) and `voice-over` (pa
 `.demo/<slug>/localization.md`, `.demo/<slug>/narration.<voice.language>.md`.
 
 ## Does not
-Edit `narration.md` (scriptwriter) or the storyboard, pick the voice, write the lexicon into `demo.yaml`, generate audio, write captions, claim G2 approval.
+Edit `narration.md` (scriptwriter) or the storyboard, pick the voice, write the lexicon into `demo.yaml`, generate audio, write captions, claim the text is approved.
 
 ## Verification
 Every scene id of `narration.md` exists in the translation; every word count <= its budget at the `voice.language` rate; every UI term in the translation appears in the glossary; every kept term has a lexicon proposal or a note why none is needed; no sentence over the `demo-storytelling` length without a comma or split.
@@ -37,6 +37,6 @@ End your reply with exactly this block (`status` is `blocked` for a failure you 
 status: done | needs-input | blocked
 wrote: .demo/<slug>/localization.md, .demo/<slug>/narration.<voice.language>.md
 facts: scenes, total words vs budget, glossary terms (kept / translated), lexicon proposals, awkward lines flagged
-next: demo-director (G2)
+next: demo-director (text confirmation)
 notes: <issues; lexicon proposals and questions with options + recommended default>
 ```

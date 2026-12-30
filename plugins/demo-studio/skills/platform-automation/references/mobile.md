@@ -26,6 +26,8 @@ android elements=14 unit=px screenshot=logs/scout-01.png
 Then `tap --id new_invoice` (or `--label`, `--text`, `--xy X,Y`), `type TEXT`, `key back|home|enter|tab|delete`, `swipe X1 Y1 X2 Y2 --ms 300`, `launch <package|bundle> [--activity .Main]`, `stop <app>`, `size`. Look at the PNG (Read it) together with the list: the list gives selectors and rects, the picture shows what the viewer will see. `password` = sensitive field; `UNNAMED` = clickable with no id/label/text → no stable selector, note it as a risk in app-map. Exit 0 ok, 1 step (not found / bad input), 2 usage, 3 environment (tool, device); errors are one JSON line on stderr.
 
 ## Automation (scene-automator)
+Android default: `flow.json` run by `flow_run.py` (`references/flow.md`). The script below is for iOS, and for Android only when the flow cannot express the logic.
+
 Copy `${CLAUDE_PLUGIN_ROOT}/scripts/mobile_driver.py` verbatim to `.demo/<slug>/mobile_driver.py` on every run (like `demo_ctx.py`; never edit the copy). The adapter creates the target as `connect(platform, device=...)` and passes it as `ctx.target`.
 ```python
 from mobile_driver import StepError
@@ -40,15 +42,17 @@ def tap(ctx, el, label):
 
 def s02(ctx):
     d = ctx.target
-    ctx.hold_until(700)
+    ctx.pause()
     tap(ctx, d.find(id="new_invoice"), "New invoice")
     field = d.find(id="customer_email")
     ctx.sensitive(field.bbox, "customer email")
     tap(ctx, field, "Email field"); d.type("demo@example.com"); ctx.mark("key", None, "typed email")
+    ctx.pause()
 SCENES = {"s02": s02}
 ```
 - Selectors: Android `id` (resource-id, short form ok) → `label` (content-desc) → `text`; iOS `id` (accessibility identifier) → `label` → `text`. Never coordinates unless app-map says the element has no selector (then `tap((x, y))` and mark a bbox around the point).
-- **Find before the beat, act on the beat.** `find()` costs one tree dump (Android `uiautomator dump`: often 0.5-2 s, unmeasured here). Look elements up ahead of the `hold_until` that times the action, so the dump never pushes a tap off its VO beat; one `snapshot()` can serve several `find`s on a static screen (`[e for e in d.snapshot() if ...]`). Measure the dump time in the dry-run and report it in `facts`.
+- **Consequential actions**: `ctx.danger("send-invoice", "send")` right before the tap or submit key (SKILL.md Real actions). The adapter passes the brief's ids to `Ctx` and catches `Rehearsed` in the dry-run.
+- **Dumps are slow.** `find()` costs one tree dump (Android `uiautomator dump`: often 0.5-2 s, unmeasured here): one `snapshot()` can serve several `find`s on a static screen (`[e for e in d.snapshot() if ...]`). Measure the dump time in the dry-run and report it in `facts`.
 - Typing: Android `input text` is **printable ASCII only** and cannot type a literal `%s` (Android turns it into a space; `StepError` for both): seed values for typed fields must be ASCII, or the app must offer another way (paste, picker). iOS `axe type` follows a US keyboard (unverified for non-ASCII). Never type a sensitive value from a real account into a `key` label.
 - Permissions / dialogs: grant before scenes in `prepare` or setup: Android `adb shell pm grant <pkg> <permission>` (or install with `adb install -g`); iOS `xcrun simctl privacy <udid> grant all <bundle>`. An unexpected system dialog is a `step` failure.
 - `mobile_driver` raises `StepError` (exit class `step`, exit 10 in the runner) or `EnvError` (`environment`, exit 20): the runner maps `e.error_class` straight to the failure classes of the shared contract.
@@ -58,6 +62,8 @@ SCENES = {"s02": s02}
 `El.rect` / `El.bbox` = `[x, y, w, h]` in driver units, origin = screen top-left (status bar included). Android: device pixels, `scale` = clip width / `d.size()[0]` (1 unless the recorder downsizes, e.g. scrcpy `--max-size`; `wm size` override wins over physical). iOS: points, `scale` = clip width / `d.size()[0]` (~2-3). Assert in the dry-run that one known element's bbox lands on the right pixels of a screenshot (`d.screenshot(path)`).
 
 ## Recorder adapter (capture-operator)
+With `flow.json`, `flow_run.py run --record` is the recorder (`references/flow.md`): only the DND, demo mode and show-touches setup below applies. The table is for scene scripts.
+
 | target | command | notes |
 |---|---|---|
 | Android, preferred | `scrcpy --no-playback --no-audio --max-fps=60 --record=media/s03.raw.mkv` (add `-s <serial>`) | Stop with Ctrl-C/SIGINT so the file is finalized; then `ffmpeg -nostdin -y -i x.mkv -c copy s03.raw.mp4`. Variable frame rate (a frame only when the screen changes): normalize to CFR at render. |

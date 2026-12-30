@@ -140,8 +140,11 @@ class Validation(Workspace):
         d = config.defaults()
         self.assertEqual(d["targets"], {"lufs": -14, "true_peak": -1, "max_drift_ms": 80,
                                         "caption_offset_ms": 200})
-        self.assertEqual(d["captions"], {"burn_in": False, "layout": "overlay", "max_chars": 42})
-        self.assertEqual(d["formats"], ["16:9"])
+        self.assertEqual(d["captions"], {"enabled": None, "burn_in": False, "layout": "overlay",
+                                         "max_chars": 42, "band": {"accent": "#FFC83D",
+                                                                   "from": "#0B1020", "to": "#1B2540"}})
+        for path in config.DECISIONS:
+            self.assertIsNone(config.flatten(d)[path], path)
 
     def test_partial_file_gets_defaults(self):
         self.write("voice:\n  engine: kokoro\nlength_s: 90\n")
@@ -178,7 +181,6 @@ class Validation(Workspace):
         self.write("captions:\n  layout: band\n")
         self.assertEqual(config.load_config(self.path)["captions"]["layout"], "band")
         self.bad("targets:\n  lufs: loud\n", "must be a number")
-        self.bad("voice:\n  engine: null\n", "must not be null")
         self.bad("targets:\n  lufs: true\n", "must be a number")
 
     def test_range_errors(self):
@@ -412,8 +414,8 @@ class Get(Workspace):
         self.assertEqual(json.loads(self.cli("get", "voice.engine")[1]), "elevenlabs")
         self.assertEqual(json.loads(self.cli("get", "targets.lufs")[1]), -14)
         self.assertEqual(json.loads(self.cli("get", "captions")[1]),
-                         {"burn_in": False, "layout": "overlay", "max_chars": 42})
-        self.assertEqual(json.loads(self.cli("get", "formats")[1]), ["16:9"])
+                         config.defaults()["captions"])
+        self.assertIsNone(json.loads(self.cli("get", "formats")[1]))
         self.assertIsNone(json.loads(self.cli("get", "platform")[1]))
         self.assertEqual(json.loads(self.cli("get")[1])["voice"]["engine"], "elevenlabs")
 
@@ -449,28 +451,28 @@ class DiffMapping(Workspace):
         self.assertIn("no changes", self.cli("diff")[1])
 
     def test_defaults_equal_explicit(self):
-        res = self.diff("", "voice:\n  engine: edge\ntargets:\n  lufs: -14\n")
+        res = self.diff("", "captions:\n  layout: overlay\ntargets:\n  lufs: -14\n")
         self.assertEqual(res["changed"], [])
 
     def test_voice_engine(self):
-        res = self.diff("", "voice:\n  engine: kokoro\n")
+        res = self.diff("voice:\n  engine: edge\n", "voice:\n  engine: kokoro\n")
         self.assertEqual(res["changed"][0]["path"], "voice.engine")
         self.assertEqual(self.keys(res), ["voice", "timeline", "motion", "captions", "mix",
                                           "checks", "delivery"])
-        self.assertEqual(res["pre"], [])
+        self.assertEqual(res["pre"], ["scriptwriter"])  # no narration.md next to demo.yaml
 
     def test_voice_language_reopens_narration(self):
         res = self.diff("", "voice:\n  language: vi\n")
         self.assertEqual(res["pre"], ["scriptwriter"])
-        self.assertEqual(res["gates"], ["G2"])
+        self.assertEqual(res["gates"], ["text"])
         self.assertEqual(self.keys(res)[:3], ["art", "privacy", "voice"])
 
     def test_motion(self):
-        res = self.diff("", "motion:\n  level: cinematic\n")
+        res = self.diff("motion:\n  level: basic\n", "motion:\n  level: cinematic\n")
         self.assertEqual(self.keys(res), ["motion", "checks", "delivery"])
 
     def test_formats(self):
-        res = self.diff("", 'formats: ["16:9", "9:16"]\n')
+        res = self.diff('formats: ["16:9"]\n', 'formats: ["16:9", "9:16"]\n')
         self.assertEqual(self.keys(res), ["art", "privacy", "motion", "captions", "checks", "delivery"])
         self.assertEqual(res["art_formats"], {"added": ["9:16"], "removed": []})
         self.assertIn("art ratios: +9:16 -none", self.cli("diff")[1])
@@ -491,7 +493,7 @@ class DiffMapping(Workspace):
             self.assertNotIn("art", self.keys(res), text)
             self.assertNotIn("art_formats", res, text)
         # E9/E11: formats and the localization rule re-run art; platform re-runs everything
-        for before, after in (("", 'formats: ["16:9", "1:1"]\n'), ("", "language: vi\n"),
+        for before, after in (('formats: ["16:9"]\n', 'formats: ["16:9", "1:1"]\n'), ("", "language: vi\n"),
                               ("", "voice:\n  language: vi\n"),
                               ("language: en\n", "language: en\nvoice:\n  language: vi\n"),
                               ("platform: web\n", "platform: ios\n")):
@@ -532,7 +534,7 @@ class DiffMapping(Workspace):
         res = self.diff("length_s: 60\n", "length_s: 90\n")
         self.assertTrue(res["needs_user"])
         self.assertEqual(res["pre"], ["storyboarder"])
-        self.assertEqual(res["gates"], ["G2"])
+        self.assertEqual(res["gates"], [])
         self.assertEqual(self.keys(res), ["timeline", "motion", "captions", "mix", "checks", "delivery"])
         self.assertNotIn("voice", self.keys(res))
         self.assertNotIn("events", self.keys(res))
@@ -556,7 +558,7 @@ class DiffMapping(Workspace):
             "install:\n  approved: [mix]\n": (False, False),
         }
         for text, (voice, events) in cases.items():
-            res = self.diff("", text)
+            res = self.diff("voice:\n  engine: edge\n" if "engine" in text else "", text)
             keys = self.keys(res)
             self.assertEqual("voice" in keys, voice, text)
             self.assertEqual("events" in keys, events, text)
@@ -591,25 +593,26 @@ class DiffMapping(Workspace):
 
     def test_diff_reruns_voice(self):
         for text in ('voice:\n  rate: "-10%"\n', 'voice:\n  pitch: "+5Hz"\n',
-                     "voice:\n  engine: recorded\n"):
+                     ):
             res = self.diff("", text)
             self.assertEqual(self.keys(res), ["voice", "timeline", "motion", "captions", "mix",
                                            "checks", "delivery"], text)
             self.assertEqual((res["pre"], res["gates"]), ([], []), text)
-        res = self.diff("voice:\n  engine: recorded\n", "voice:\n  engine: edge\n")
-        self.assertEqual(self.keys(res)[0], "voice")
+        for a, b in (("recorded", "edge"), ("edge", "recorded")):
+            res = self.diff("voice:\n  engine: %s\n" % a, "voice:\n  engine: %s\n" % b)
+            self.assertEqual(self.keys(res)[0], "voice")
 
     def test_language_reopens_script_and_localization(self):
         res = self.diff("", "language: vi\n")
         self.assertEqual(res["pre"], ["scriptwriter", "localizer"])
-        self.assertEqual(res["gates"], ["G2"])
+        self.assertEqual(res["gates"], ["text"])
         self.assertTrue(res["needs_user"])
         self.assertEqual(self.keys(res), ["art", "privacy", "voice", "timeline", "motion", "captions",
                                           "mix", "checks", "delivery"])
         self.assertEqual(res["localization"], {"source": "vi", "target": "en", "needed": True})
         self.assertTrue(any(n.startswith("localization:") and "localizer translates" in n
                             for n in res["notes"]))
-        self.assertIn("re-run first: scriptwriter, localizer (reopens G2)", self.cli("diff")[1])
+        self.assertIn("re-run first: scriptwriter, localizer (confirm the new text)", self.cli("diff")[1])
 
     def test_language_change_between_values(self):
         res = self.diff("language: en\nvoice:\n  language: vi\n", "language: de\nvoice:\n  language: vi\n")
@@ -626,7 +629,7 @@ class DiffMapping(Workspace):
     def test_voice_language_with_source_language_uses_localizer(self):
         res = self.diff("language: en\n", "language: en\nvoice:\n  language: vi\n")
         self.assertEqual(res["pre"], ["localizer"])
-        self.assertEqual(res["gates"], ["G2"])
+        self.assertEqual(res["gates"], ["text"])
         self.assertTrue(res["needs_user"])
         self.assertEqual(self.keys(res)[:3], ["art", "privacy", "voice"])
         self.assertEqual(res["localization"], {"source": "en", "target": "vi", "needed": True})
@@ -634,7 +637,7 @@ class DiffMapping(Workspace):
     def test_voice_language_without_source_language_uses_scriptwriter(self):
         res = self.diff("", "voice:\n  language: vi\n")
         self.assertEqual(res["pre"], ["scriptwriter"])
-        self.assertEqual(res["gates"], ["G2"])
+        self.assertEqual(res["gates"], ["text"])
         self.assertTrue(res["needs_user"])
         self.assertEqual(res["localization"]["needed"], False)
         self.assertTrue(any("none needed" in n for n in res["notes"]))
@@ -678,9 +681,11 @@ class DiffMapping(Workspace):
         self.write("")
         self.cli("apply")
         self.write("motion:\n  level: basic\n")
+        self.cli("apply")
+        self.write("motion:\n  level: cinematic\n")
         code, out, _ = self.cli("diff")
         self.assertEqual(code, 0)
-        self.assertIn('motion.level: null -> "basic"', out)
+        self.assertIn('motion.level: "basic" -> "cinematic"', out)
         self.assertIn("motion (motion-designer)", out)
 
     def test_invalid_file_blocks_diff_and_apply(self):
@@ -705,6 +710,330 @@ class DiffMapping(Workspace):
         code, _, err = self.cli("diff")
         self.assertEqual(code, 2)
         self.assertIn("unreadable", err)
+
+
+class Decisions(Workspace):
+    """Choices made stage by stage: null = undecided, never assumed."""
+
+    def bad(self, text, *fragments):
+        self.write(text)
+        code, _, err = self.cli("validate")
+        self.assertEqual(code, 2, err)
+        for f in fragments:
+            self.assertIn(f, err)
+
+    def test_new_values_valid(self):
+        self.write('voice:\n  engine: none\nformats: null\ncaptions:\n  enabled: true\n  burn_in: true\n'
+                   '  layout: step_band\n  band:\n    accent: "#00ff00"\nmusic:\n  enabled: true\n'
+                   '  file: assets/bed.mp3\n')
+        cfg = config.load_config(self.path)
+        self.assertEqual(cfg["voice"]["engine"], "none")
+        self.assertEqual(cfg["captions"]["band"], {"accent": "#00ff00", "from": "#0B1020", "to": "#1B2540"})
+        self.assertIsNone(cfg["formats"])
+
+    def test_cross_checks(self):
+        self.bad("captions:\n  layout: step_band\n", "set captions.burn_in: true")
+        self.bad('captions:\n  band:\n    accent: "#12"\n', "captions.band.accent")
+        self.bad("captions:\n  band:\n    top: red\n", "captions.band.top: unknown key")
+        for f in ("/tmp/a.mp3", "../a.mp3", "a/../../b.mp3", "https://x.test/a.mp3", '"~/a.mp3"', '"C:/a.mp3"'):
+            self.bad("music:\n  file: %s\n" % f, "music.file")
+
+    def test_older_files_count_as_decided(self):
+        self.write("captions:\n  burn_in: true\nmusic:\n  style: calm\n")
+        cfg = config.load_config(self.path)
+        self.assertTrue(cfg["captions"]["enabled"])
+        self.assertTrue(cfg["music"]["enabled"])
+        self.write("captions:\n  burn_in: false\n")
+        cfg = config.load_config(self.path)
+        self.assertIsNone(cfg["captions"]["enabled"])
+        self.assertIsNone(cfg["music"]["enabled"])
+        self.write("captions:\n  enabled: false\n  burn_in: true\n")
+        self.assertFalse(config.load_config(self.path)["captions"]["enabled"])
+
+    def test_old_project_with_explicit_engine_keeps_working(self):
+        self.write("voice:\n  engine: edge\nmotion:\n  level: basic\nformats: [\"16:9\"]\n")
+        cfg = config.load_config(self.path)
+        self.assertEqual((cfg["voice"]["engine"], cfg["motion"]["level"], cfg["formats"]),
+                         ("edge", "basic", ["16:9"]))
+
+    def test_example_project_validates(self):
+        path = os.path.join(config.PLUGIN_ROOT, "..", "..", "example", ".demo", "ai-video-trends-v2", "demo.yaml")
+        code, _, err = run("--project", path, "validate")
+        self.assertEqual(code, 0, err)
+
+    def test_validate_lists_undecided(self):
+        self.write("")
+        out = self.cli("validate")[1]
+        for path in config.DECISIONS:
+            self.assertIn(path, out)
+
+
+class Pending(Workspace):
+    def pending(self, text, stage=None):
+        self.write(text)
+        argv = ["pending", "--json"] + (["--stage", stage] if stage else [])
+        code, out, err = self.cli(*argv)
+        self.assertEqual(code, 0, err)
+        return {r["stage"]: [a["field"] for a in r["ask"]] for r in json.loads(out)["stages"]}
+
+    def template(self):
+        with open(config.TEMPLATE, encoding="utf-8") as f:
+            return f.read()
+
+    def test_fresh_project_by_stage(self):
+        self.assertEqual(self.pending(self.template()), {
+            "content": ["platform", "length_s"], "record": [],
+            "captions": ["captions.enabled", "captions.band", "voice.language"],
+            "voice": ["voice.engine", "voice.name", "voice.language"],
+            "effects": ["motion.level", "install", "formats"],
+            "music": ["music.enabled", "music.file"], "output": []})
+
+    def test_one_stage_only(self):
+        self.assertEqual(list(self.pending("", "music")), ["music"])
+
+    def test_decided_is_not_asked(self):
+        got = self.pending("platform: web\nlength_s: 60\nformats: [\"9:16\"]\nvoice:\n  engine: none\n  language: en\n"
+                           "motion:\n  level: none\ncaptions:\n  enabled: false\nmusic:\n  enabled: false\n"
+                           "install:\n  declined: [remotion]\n")
+        self.assertEqual(sum(got.values(), []), [])
+
+    def test_voice_follow_ups(self):
+        self.assertEqual(self.pending("voice:\n  engine: edge\n  language: vi\n", "voice"),
+                         {"voice": ["voice.name"]})
+        self.assertEqual(self.pending("voice:\n  engine: recorded\n  language: vi\n", "voice"), {"voice": []})
+
+    def test_options_set_valid_config(self):
+        self.write("platform: android\n")
+        res = json.loads(self.cli("pending", "--json")[1])["stages"]
+        for r in res:
+            for a in r["ask"]:
+                for o in a["options"]:
+                    cfg = {}
+                    for path, value in o["set"].items():
+                        if path.startswith("install."):
+                            value = [value[1:]]
+                        node = cfg
+                        parts = path.split(".")
+                        for part in parts[:-1]:
+                            node = node.setdefault(part, {})
+                        node[parts[-1]] = value
+                    self.assertEqual(config.validate_tree(cfg), [], o)
+                    self.assertEqual(config.cross_check(config.merge(config.defaults(), cfg)), [], o)
+        formats = [a for r in res for a in r["ask"] if a["field"] == "formats"][0]
+        self.assertEqual(formats["recommended"], ["9:16"])
+
+    def test_text_output_and_read_only(self):
+        self.write("voice:\n  engine: edge\n")
+        before = sorted(os.listdir(self.dir))
+        code, out, _ = self.cli("pending", "--stage", "record")
+        self.assertEqual(code, 0)
+        self.assertIn("RECORD confirmation", out)
+        code, out, _ = self.cli("pending", "--stage", "effects")
+        self.assertIn('recommended: "basic"', out)
+        self.assertEqual(sorted(os.listdir(self.dir)), before)
+
+    def test_step_band_on_portrait_is_a_warning(self):
+        band = "captions:\n  enabled: true\n  burn_in: true\n  layout: step_band\n"
+        self.write(band)
+        res = json.loads(self.cli("pending", "--json", "--stage", "effects")[1])["stages"][0]["ask"]
+        self.assertIn("TikTok", [a for a in res if a["field"] == "formats"][0]["hint"])
+        self.assertNotIn("warning", self.cli("validate")[1])
+        self.write(band + 'formats: ["9:16"]\n')
+        code, out, _ = self.cli("validate")
+        self.assertEqual(code, 0)
+        self.assertIn("warning: 9:16 with step_band", out)
+
+    def test_bad_stage(self):
+        self.write("")
+        self.assertEqual(self.cli("pending", "--stage", "render")[0], 2)
+
+
+class DiffStages(Workspace):
+    """Switching voice, captions and music on or off."""
+    diff, keys = DiffMapping.diff, DiffMapping.keys
+    VOICED = "voice:\n  engine: edge\n"
+    SILENT = "voice:\n  engine: none\n"
+
+    def narration(self, body="## s01\ntext\n", name="narration.md"):
+        with open(os.path.join(self.dir, name), "w", encoding="utf-8") as f:
+            f.write(body)
+
+    def test_first_decision_invalidates_nothing(self):
+        res = self.diff("", 'voice:\n  engine: edge\nmotion:\n  level: basic\nformats: ["9:16"]\n'
+                            "captions:\n  enabled: true\nmusic:\n  enabled: true\n")
+        self.assertEqual((res["rerun"], res["pre"], res["gates"]), ([], [], []))
+
+    def test_undecided_again_invalidates_nothing(self):
+        res = self.diff(self.VOICED, "")
+        self.assertEqual((res["rerun"], res["pre"]), ([], []))
+
+    def test_add_voice_to_a_silent_video(self):
+        res = self.diff(self.SILENT, self.VOICED)
+        self.assertEqual((res["pre"], res["gates"]), (["scriptwriter"], ["text"]))
+        self.assertEqual(self.keys(res)[0], "voice")
+        self.assertNotIn("events", self.keys(res))
+        self.narration()
+        res = self.diff(self.SILENT, self.VOICED)
+        self.assertEqual((res["pre"], res["gates"]), ([], []))
+
+    def test_add_voice_in_another_language(self):
+        base = "language: en\n"
+        res = self.diff(base + "voice:\n  engine: none\n  language: vi\n",
+                        base + "voice:\n  engine: edge\n  language: vi\n")
+        self.assertEqual(res["pre"], ["scriptwriter", "localizer"])
+
+    def test_voice_off(self):
+        res = self.diff(self.VOICED, self.SILENT)
+        self.assertEqual(self.keys(res), ["timeline", "motion", "captions", "mix", "checks", "delivery"])
+        self.assertEqual(res["pre"], [])
+
+    def test_voice_settings_without_voice(self):
+        res = self.diff(self.SILENT, self.SILENT + '  rate: "-10%"\n')
+        self.assertEqual(res["rerun"], [])
+
+    def test_captions_on_off(self):
+        on, off = "captions:\n  enabled: true\n", "captions:\n  enabled: false\n"
+        self.narration()
+        res = self.diff(self.VOICED + off, self.VOICED + on)
+        self.assertEqual((self.keys(res), res["pre"]), (["captions", "checks", "delivery"], []))
+        res = self.diff(self.VOICED + on, self.VOICED + off)
+        self.assertEqual(self.keys(res), ["checks", "delivery"])
+        res = self.diff(self.SILENT + off, self.SILENT + on)
+        self.assertIn("timeline", self.keys(res))
+        self.assertNotIn("voice", self.keys(res))
+
+    def test_step_band_needs_band_copy(self):
+        base = self.SILENT + "captions:\n  enabled: true\n  burn_in: true\n"
+        self.narration()
+        res = self.diff(base, base + "  layout: step_band\n")
+        self.assertEqual((res["pre"], res["gates"]), (["scriptwriter"], ["text"]))
+        self.assertIn("timeline", self.keys(res))
+        self.narration("## s01\ntext\n\n## Band copy\n| step | pill | head | sub |\n")
+        res = self.diff(base, base + "  layout: step_band\n")
+        self.assertEqual(res["pre"], [])
+        res = self.diff(base, base + '  band:\n    accent: "#FFFFFF"\n')
+        self.assertEqual(self.keys(res), ["checks", "delivery"])
+
+    def test_music_on_off(self):
+        on, off = "music:\n  enabled: true\n", "music:\n  enabled: false\n"
+        for before, after in ((off, on), (on, off)):
+            res = self.diff(self.VOICED + before, self.VOICED + after)
+            self.assertEqual(self.keys(res), ["mix", "checks", "delivery"], after)
+        res = self.diff(self.SILENT + on, self.SILENT + off)
+        self.assertEqual(self.keys(res), ["checks", "delivery"])
+        res = self.diff(on, on + "  file: a.mp3\n")
+        self.assertEqual(self.keys(res), ["mix", "checks", "delivery"])
+
+
+class ReviewFixes(Workspace):
+    """Old snapshots, field-wise apply, and half-answered choices."""
+    DONE = ("platform: web\nlength_s: 60\nvoice:\n  engine: edge\n  name: en-US-AndrewNeural\n"
+            "captions:\n  enabled: true\n  burn_in: true\n")
+
+    def snapshot(self):
+        with open(config.snapshot_path(self.path), encoding="utf-8") as f:
+            return json.load(f)
+
+    def diff_paths(self):
+        return [c["path"] for c in json.loads(self.cli("diff", "--json")[1])["changed"]]
+
+    def produced(self, key, owner):
+        ppath = os.path.join(self.dir, "project.json")
+        data = os.path.join(self.dir, "key.json")
+        with open(data, "w", encoding="utf-8") as f:
+            f.write("{}")
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            project.main(["--project", ppath, "init"])
+            self.assertEqual(project.main(["--project", ppath, "set", key, "--as", owner, "--file", data]), 0)
+
+    def fields(self, stage):
+        res = json.loads(self.cli("pending", "--json", "--stage", stage)[1])
+        return [a["field"] for a in res["stages"][0]["ask"]]
+
+    def test_old_snapshot_without_the_new_fields_is_unchanged(self):
+        self.write(self.DONE)
+        self.cli("apply")
+        data = self.snapshot()
+        cap = data["config"]["captions"]
+        del cap["enabled"], cap["layout"], cap["band"], data["config"]["music"]["file"]
+        del data["config"]["music"]["enabled"]
+        with open(config.snapshot_path(self.path), "w", encoding="utf-8") as f:
+            json.dump(data, f)
+        self.assertEqual(self.diff_paths(), [])
+
+    def test_example_project_shows_no_change(self):
+        path = os.path.join(HERE, "..", "..", "..", "..", "example", ".demo",
+                            "ai-video-trends-v2", "demo.yaml")
+        code, out, err = run("--project", path, "diff", "--json")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(json.loads(out)["changed"], [])
+
+    def test_apply_field_keeps_other_edits_visible(self):
+        self.write(self.DONE)
+        self.cli("apply")
+        self.write(self.DONE.replace("Andrew", "Ava") + "motion:\n  level: basic\n")
+        self.produced("voice", "voice-producer")
+        self.assertEqual(self.cli("apply", "--field", "motion.level")[0], 0)
+        self.assertEqual(self.diff_paths(), ["voice.name"])
+
+    def test_apply_field_keeps_a_change_to_something_already_made(self):
+        self.write(self.DONE)
+        self.cli("apply")
+        self.produced("voice", "voice-producer")
+        self.write(self.DONE.replace("Andrew", "Ava"))
+        code, out, _ = self.cli("apply", "--field", "voice.name")
+        self.assertEqual(code, 0)
+        self.assertIn("kept for diff: voice.name", out)
+        self.assertEqual(self.diff_paths(), ["voice.name"])
+
+    def test_apply_field_takes_a_first_decision(self):
+        self.write("platform: web\n")
+        self.cli("apply")
+        self.write("platform: web\nvoice:\n  language: vi\ncaptions:\n  enabled: true\n  burn_in: true\n")
+        self.assertEqual(self.cli("apply", "--field", "voice.language", "captions")[0], 0)
+        self.assertEqual(self.diff_paths(), [])
+
+    def test_apply_unknown_field(self):
+        self.write("")
+        self.cli("apply")
+        self.assertEqual(self.cli("apply", "--field", "voice.nmae")[0], 2)
+
+    def test_voice_of_another_engine_is_asked_again(self):
+        self.write(self.DONE.replace("engine: edge", "engine: elevenlabs"))
+        self.assertIn("voice.name", self.fields("voice"))
+        self.assertIn("warning: voice.name", self.cli("validate")[1])
+        self.write(self.DONE)
+        self.assertNotIn("voice.name", self.fields("voice"))
+        self.assertNotIn("warning", self.cli("validate")[1])
+
+    def test_captions_wanted_without_a_form(self):
+        self.write("captions:\n  enabled: true\n")
+        self.assertIn("captions.layout", self.fields("captions"))
+        self.write("captions:\n  enabled: true\n  burn_in: false\n")
+        self.assertNotIn("captions.layout", self.fields("captions"))
+        self.write("captions:\n  enabled: true\n  burn_in: true\n  layout: step_band\n")
+        self.assertIn("captions.band", self.fields("captions"))
+
+    def test_template_leaves_the_form_open(self):
+        with open(config.TEMPLATE, encoding="utf-8") as f:
+            text = f.read()
+        self.write(text.replace("  enabled: null      # true | false (text", "  enabled: true      # true | false (text"))
+        self.assertIn("captions.layout", self.fields("captions"))
+
+    def test_on_screen_language_without_voice_or_captions(self):
+        silent = "voice:\n  engine: none\ncaptions:\n  enabled: false\n"
+        self.write(silent)
+        self.assertIn("voice.language", self.fields("effects"))
+        self.write(silent.replace("none\n", "none\n  language: vi\n"))
+        self.assertNotIn("voice.language", self.fields("effects"))
+
+    def test_step_band_without_remotion(self):
+        band = "captions:\n  enabled: true\n  burn_in: true\n  layout: step_band\n"
+        self.write(band + "install:\n  declined: [remotion]\n")
+        self.assertIn("warning: step_band needs Remotion", self.cli("validate")[1])
+        self.write("install:\n  declined: [remotion]\n")
+        ask = json.loads(self.cli("pending", "--json", "--stage", "captions")[1])["stages"][0]["ask"]
+        self.assertNotIn("step_band", [o["value"] for o in ask[0]["options"]])
 
 
 if __name__ == "__main__":

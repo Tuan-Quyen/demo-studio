@@ -10,10 +10,11 @@ Settings live in `demo.yaml` (`config.py --slug <slug> get voice`): `engine`, `n
 ## 1. Engines
 | Engine | Cost / key | Quality | Vietnamese | Toolkit feature | Settings |
 |---|---|---|---|---|---|
-| `edge` (default) | free, needs internet | good, neutral | `vi-VN-HoaiMyNeural` (warm female), `vi-VN-NamMinhNeural` (calm male) | `voice-edge` | `name`, `rate`, `pitch` |
+| `edge` (recommended) | free, needs internet | good, neutral | `vi-VN-HoaiMyNeural` (warm female), `vi-VN-NamMinhNeural` (calm male) | `voice-edge` | `name`, `rate`, `pitch` |
 | `kokoro` | free, offline, heavy (PyTorch) | good, fewer languages | check the voice list for `language`; else use `edge` | `voice-kokoro` | `name`, `rate` |
 | `elevenlabs` | paid, key `ELEVENLABS_API_KEY` | most natural, emotional | multilingual model | `voice-elevenlabs` | `name` (voice id), `rate` |
 | `recorded` | the user's own voice | the user's | any | none (ffmpeg via `capture`) | section 5 |
+| `none` | no voice-over | - | - | none | - |
 
 Recommended `rate` (edge voices read fast; cut words before slowing further): `en-US-AndrewNeural` -10% (tested), other `en-*` neural voices -5%, `vi-VN-*` +0%. After scene 1 check `#voice.scenes[].words_per_s` and adjust in 5% steps (director records it in `demo.yaml`).
 
@@ -22,7 +23,7 @@ Recommended `rate` (edge voices read fast; cut words before slowing further): `e
 ## 2. Choosing
 - Default by brief: no-budget Vietnamese demo -> `edge` with `vi-VN-NamMinhNeural` (male, calm; recommended default), HoaiMy (female, warm) as the alternative; premium or emotional launch -> `elevenlabs`; founder/personal story -> `recorded`.
 - One voice per video. Match gender and tone to the brief's audience and tone.
-- Ask the user (options, recommended default), then the director records the answer in `demo.yaml`; a paid engine also needs the install-approval flow in `run-kits`.
+- Ask at the voice stage (`config.py pending --stage voice`): engine first, then voice from samples (voice-producer `samples` mode), then rate; the director records the answer in `demo.yaml`; a paid engine also needs the install-approval flow in `run-kits`.
 
 ## 3. Pronunciation lexicon
 When `language` ≠ `voice.language` the localizer proposes entries for kept source-language terms; the narration read here is `narration.<voice.language>.md`.
@@ -47,6 +48,6 @@ Quiet room, close mic, pop filter, same distance and energy for every take. One 
 `media/sNN.vo.wav` in the format of `media-specs`; `project.json#voice` shape in `media-specs` (project.json schemas, incl. `scenes[].lexicon_applied`). Durations come from `ffprobe`, not from the engine. Raw TTS has ~0.85 s tails and ~0.9 s gaps inside one request, so: **one sentence per TTS call**, then `vo.py join <out> <wavs...> --gap-ms 300 --edge-ms 50` (a `[pause]` = gap 400 ms), `vo.py trim <in> <out> --lead-ms 200 --trail-ms 150`, `vo.py check <file> --pause-ms 400` (one per `[pause]`; exit 1 = fail, blocks the handoff). Never hand-roll trimming. Record `lead_ms`, `trail_ms`, `sentences`, `words_per_s` in `#voice`; check clipping (peaks <= -3 dBFS). render-engineer and sound-mixer re-run `vo.py check` before mixing.
 
 ## 7. Sync consequences
-VO length drives scene length (`platform-automation` VO-pause rule). A narration, voice or lexicon change -> `config.py diff` -> voice -> timeline -> motion, captions, mix -> render (dependency order: `run-kits` §6; a lexicon change needs no G2). Do not re-record video because the VO changed unless a scene length moves beyond the storyboard's holds.
+The footage is recorded before the voice; sync-editor fits it to the VO (speed, hold, cut). A narration, voice or lexicon change -> `config.py diff` -> voice -> timeline -> motion, captions, mix -> render (dependency order: `run-kits` §6; a lexicon change needs no confirmation). A voice change never re-records.
 
 Adapted from the voiceover skill of DemoBuilder (https://github.com/quocthai179/DemoBuilder, MIT, (c) 2026 quocthai179).

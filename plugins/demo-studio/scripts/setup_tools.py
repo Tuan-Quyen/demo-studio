@@ -23,7 +23,7 @@ this table and the user chooses.
 --stage <name> (read-only) answers "what does this pipeline stage need": required features, the
 capabilities it needs a choice for (alternatives, recommended first), optional features, each with
 installed/missing/blocked, plus the suggested --plan for what is missing. --choose records the user's
-choice per capability (value from demo.yaml or `none`), --with adds optional features to the plan.
+choice per capability (value from demo.yaml; `none`/`null` = no voice-over, nothing to install), --with adds optional features to the plan.
 --stage with no name, or --stages, prints the overview of all stages (information only, nothing
 installed). Always exit 0; `ready` in the output says whether the stage can run as is.
 
@@ -297,6 +297,7 @@ CAPABILITIES: dict[str, dict] = {
         "default": "voice-edge",
         "values": {"voice-edge": "edge", "voice-kokoro": "kokoro", "voice-elevenlabs": "elevenlabs"},
         "none": {"value": "recorded", "effect": "you record your own WAVs; no TTS feature"},
+        "off": ["none", "null"],  # voice.engine values that mean no voice-over at all
     },
     "render": {
         "title": "Render engine (blur, motion, captions, audio in one pass)",
@@ -309,11 +310,12 @@ CAPABILITIES: dict[str, dict] = {
 
 # ---------------------------------------------------------------------------
 # Stages: which features each pipeline stage needs (single source of truth for --stage/--stages).
-#   step      pipeline step (commands/new.md); agents  owners of the stage
+#   step      pipeline stage (run-kits: record, captions, voice, timing, effects, music, output)
 #   needs     features always required; needs_by_platform replaces it per demo.yaml `platform`
 #   choices   capabilities (see CAPABILITIES) the user decides; the chosen option is required
 #   optional  [(feature, when)] only in the stated case; added to the plan with --with
-# Stage order = pipeline order. Agents still run their own --check as a safety net.
+#   agents    owners of the stage
+# Order = order of the pipeline stages. Agents still run their own --check as a safety net.
 # ---------------------------------------------------------------------------
 PLATFORMS = ["web", "desktop", "android", "ios"]
 PLATFORM_FEATURES = {
@@ -323,26 +325,28 @@ PLATFORM_FEATURES = {
     "ios": ["capture", "capture-ios"],
 }
 STAGES: dict[str, dict] = {
-    "scout": {"step": "Map", "agents": ["app-scout"],
+    "scout": {"step": "record", "agents": ["app-scout"],
               "needs_by_platform": {**PLATFORM_FEATURES, "desktop": ["capture"]},
               "note": "web: the browser from capture; android/ios: mobile_driver.py on the device"},
-    "art": {"step": "Art", "agents": ["art-designer"], "choices": ["render"],
-            "note": "PNG needs remotion; on ffmpeg art stays SVG-only (KART-E1)"},
-    "voice": {"step": "Voice", "agents": ["voice-producer"], "choices": ["voice"],
+    "scenes": {"step": "record", "agents": ["scene-automator"], "needs_by_platform": PLATFORM_FEATURES},
+    "capture": {"step": "record", "agents": ["capture-operator"], "needs_by_platform": PLATFORM_FEATURES},
+    "blur": {"step": "record", "agents": ["privacy"], "needs": ["capture"],
+             "note": "geometric check (project.py check-blur) + ffmpeg placement frames; no OCR"},
+    "captions": {"step": "captions", "agents": ["caption-writer"], "needs": ["captions"],
+                 "note": "runs after sync; only with voice-over (word timing), no tool without it"},
+    "voice": {"step": "voice", "agents": ["voice-producer"], "choices": ["voice"],
               "optional": [("captions", "voice.lexicon is set (round-trip check)"),
                            ("capture", "voice.engine is recorded (ffmpeg only)")]},
-    "scenes": {"step": "Scenes", "agents": ["scene-automator"], "needs_by_platform": PLATFORM_FEATURES},
-    "capture": {"step": "Capture", "agents": ["capture-operator"], "needs_by_platform": PLATFORM_FEATURES},
-    "blur": {"step": "Post", "agents": ["privacy"], "needs": ["capture"],
-             "note": "geometric check (project.py check-blur) + ffmpeg placement frames; no OCR"},
-    "sync": {"step": "Post", "agents": ["sync-editor"], "needs": ["capture"], "note": "ffmpeg comes with capture"},
-    "motion": {"step": "Post", "agents": ["motion-designer"], "choices": ["render"]},
-    "captions": {"step": "Post", "agents": ["caption-writer"], "needs": ["captions"]},
-    "mix": {"step": "Post", "agents": ["sound-mixer"], "needs": ["mix"]},
-    "render": {"step": "Render", "agents": ["render-engineer"], "needs": ["capture"], "choices": ["render"],
+    "sync": {"step": "timing", "agents": ["sync-editor"], "needs": ["capture"], "note": "ffmpeg comes with capture"},
+    "art": {"step": "effects", "agents": ["art-designer"], "choices": ["render"],
+            "note": "PNG needs remotion; on ffmpeg art stays SVG-only (KART-E1)"},
+    "motion": {"step": "effects", "agents": ["motion-designer"], "choices": ["render"]},
+    "mix": {"step": "music", "agents": ["sound-mixer"], "needs": ["mix"],
+            "note": "only with voice-over or music"},
+    "render": {"step": "output", "agents": ["render-engineer"], "needs": ["capture"], "choices": ["render"],
                "optional": [("blur", "engine is ffmpeg and #blur has moving regions (keyframes)")]},
-    "qa": {"step": "QA", "agents": ["demo-qa"], "needs": ["capture"], "note": "frames by eye; no OCR"},
-    "package": {"step": "Package", "agents": ["packager"], "needs": ["package"]},
+    "qa": {"step": "output", "agents": ["demo-qa"], "needs": ["capture"], "note": "frames by eye; no OCR"},
+    "package": {"step": "output", "agents": ["packager"], "needs": ["package"]},
 }
 
 
@@ -1091,6 +1095,9 @@ def parse_choices(raw: str | None, stage: dict, name: str) -> dict[str, str]:
         if none and val == none["value"]:
             out[cap] = "none"
             continue
+        if val in spec.get("off", []):
+            out[cap] = "off"
+            continue
         match = [k for k, v in spec["values"].items() if val in (k, v)]
         if not match:
             valid = ", ".join(list(spec["values"].values()) + ([none["value"]] if none else []))
@@ -1119,7 +1126,7 @@ def stage_report(ctx: Ctx, name: str, platform: str | None, chosen: dict[str, st
         opts = [{**_feature_row(k, states[k]), "value": spec["values"][k], "recommended": k == spec["default"]}
                 for k in capability_members(c)]
         pick = chosen.get(c)
-        if pick == "none":
+        if pick in ("none", "off"):
             status = "skipped"
         elif pick:
             status = states[pick]["status"]
@@ -1127,6 +1134,7 @@ def stage_report(ctx: Ctx, name: str, platform: str | None, chosen: dict[str, st
             status = "ok" if any(o["status"] == "installed" for o in opts) else "needs_choice"
         choices.append({"capability": c, "title": spec["title"], "setting": spec["setting"],
                         "recommended": spec["values"][spec["default"]], "chosen": spec["none"]["value"] if pick == "none"
+                        else "none" if pick == "off"
                         else (spec["values"][pick] if pick else None),
                         "status": status, "options": opts, "none": spec.get("none")})
     optional = [{**_feature_row(k, states[k]), "when": when, "included": k in with_} for k, when in opt]

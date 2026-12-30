@@ -95,16 +95,20 @@ class _Base:
         self._runner = runner or _default_runner
 
     # -- process -----------------------------------------------------------
-    def _exec(self, cmd: Sequence[str], timeout: float = 30, binary: bool = False):
+    def _exec(self, cmd: Sequence[str], timeout: float = 30, binary: bool = False,
+              shown: Optional[str] = None, secrets: Sequence[str] = ()):
+        """`shown` replaces the command line and `secrets` are blanked in errors (typed values)."""
         try:
             res = self._runner(cmd, timeout=timeout, binary=binary)
         except FileNotFoundError:
             raise EnvError(f"{cmd[0]} not found on PATH")
         except subprocess.TimeoutExpired:
-            raise EnvError(f"timed out after {timeout}s: {' '.join(cmd)}")
+            raise EnvError(f"timed out after {timeout}s: {shown or ' '.join(cmd)}") from None
         if res.returncode != 0:
             err = res.stderr if isinstance(res.stderr, str) else (res.stderr or b"").decode("utf-8", "replace")
-            raise EnvError(f"{' '.join(cmd)} exited {res.returncode}: {err.strip()[:300]}")
+            for secret in filter(None, secrets):
+                err = err.replace(secret, "***")
+            raise EnvError(f"{shown or ' '.join(cmd)} exited {res.returncode}: {err.strip()[:300]}")
         return res.stdout
 
     # -- queries -----------------------------------------------------------
@@ -174,7 +178,10 @@ def parse_uiautomator(xml_text: str) -> List[El]:
     end = xml_text.rfind("</hierarchy>")
     if start < 0 or end < 0:
         raise EnvError("uiautomator dump returned no hierarchy")
-    root = ET.fromstring(xml_text[start:end + len("</hierarchy>")])
+    try:
+        root = ET.fromstring(xml_text[start:end + len("</hierarchy>")])
+    except ET.ParseError as e:
+        raise EnvError(f"uiautomator dump is not valid XML: {e}") from None
     out: List[El] = []
     for n in root.iter("node"):
         m = _BOUNDS.match(n.get("bounds", ""))
@@ -213,12 +220,12 @@ class AndroidDriver(_Base):
     platform = "android"
     tool = "adb"
 
-    def _adb(self, *args: str, timeout: float = 30, binary: bool = False):
+    def _adb(self, *args: str, timeout: float = 30, binary: bool = False, **hide):
         cmd = ["adb"] + (["-s", self.device] if self.device else []) + list(args)
-        return self._exec(cmd, timeout=timeout, binary=binary)
+        return self._exec(cmd, timeout=timeout, binary=binary, **hide)
 
-    def _shell(self, command: str, timeout: float = 30) -> str:
-        return self._adb("shell", command, timeout=timeout)
+    def _shell(self, command: str, timeout: float = 30, **hide) -> str:
+        return self._adb("shell", command, timeout=timeout, **hide)
 
     def snapshot(self) -> List[El]:
         last = ""
@@ -241,7 +248,9 @@ class AndroidDriver(_Base):
         self._shell(f"input tap {x} {y}")
 
     def type(self, text: str) -> None:
-        self._shell(f"input text {escape_input_text(text)}")
+        escaped = escape_input_text(text)
+        self._shell(f"input text {escaped}", shown=f"adb shell input text ({len(text)} chars)",
+                    secrets=(escaped, text))
 
     def key(self, name: str) -> None:
         code = _ANDROID_KEYS.get(name.lower(), name)
@@ -332,8 +341,8 @@ class IOSDriver(_Base):
                     return self.device
         raise EnvError("no booted iOS Simulator (xcrun simctl boot <udid> first)")
 
-    def _axe(self, *args: str, timeout: float = 30) -> str:
-        return self._exec(["axe", *args, "--udid", self.udid()], timeout=timeout)
+    def _axe(self, *args: str, timeout: float = 30, **hide) -> str:
+        return self._exec(["axe", *args, "--udid", self.udid()], timeout=timeout, **hide)
 
     def snapshot(self) -> List[El]:
         return parse_axe(self._axe("describe-ui"))
@@ -350,7 +359,7 @@ class IOSDriver(_Base):
         self._axe("tap", "-x", str(x), "-y", str(y))
 
     def type(self, text: str) -> None:
-        self._axe("type", text)
+        self._axe("type", text, shown=f"axe type ({len(text)} chars)", secrets=(text,))
 
     def key(self, name: str) -> None:
         low = name.lower()

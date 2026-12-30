@@ -8,6 +8,11 @@ Usage:
                             version field; also see `keys`, which lists all versions)
     set <key> --as <agent> [--file PATH | --json TEXT | (stdin)] [--expect-version N]
     keys
+    check-timeline        validate #timeline scenes and segments (read-only); prints JSON with
+                          `problems`, exit 0 pass / 1 fail
+    map-time --scene sNN --t MS [--t MS ...]
+                          scene ms (#events marker t) -> final-timeline ms through offset_ms and the
+                          scene's segments; prints JSON; "cut": true = that moment is not in the video
     deps <key> [--json]   keys to re-run after <key> changes (transitive, run order)
     owner <key>           agent that owns <key>
     check-blur            geometric privacy check (read-only, no OCR), at every rendered frame: every `sensitive`
@@ -20,7 +25,7 @@ Usage:
 
 Exit codes:
   0  ok
-  1  check-blur found a gap, an invalid bbox or a weak blur
+  1  check-blur found a gap, an invalid bbox or a weak blur; check-timeline found a problem
   2  usage / validation error (bad JSON, unknown key, missing/corrupt file)
   3  version conflict (--expect-version differs from the stored version)
   4  owner mismatch (--as agent does not own the key)
@@ -34,6 +39,7 @@ import argparse
 import json
 import math
 import os
+import posixpath
 import sys
 import tempfile
 import time
@@ -345,6 +351,7 @@ def cmd_owner(args, path):
 
 # --- check-blur: geometric privacy check (media-specs "Render checks", row blur) ---------------
 # Both renderers blur on the source frame before zoom/reframe, so source px + scene ms suffice.
+# _frame / _shots / _frame_times mirror remotion/src/timemap.mjs: change both together.
 BLUR_MIN_STRENGTH = 8        # px, any region
 BLUR_STRENGTH_PER_H = 0.3    # effective strength >= 0.3 x height of the covered sensitive box
 PIXELATE_FACTOR = 1.6        # remotion/src/DemoVideo.tsx: pixelate radius = strength * 1.6
@@ -414,17 +421,190 @@ def sensitive_tracks(events):
     return tracks, ends
 
 
+def _frame(ms, fps):
+    return int(math.floor(ms * fps / 1000.0 + 0.5))  # JS Math.round, not banker's
+
+
+def _num(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+SEGMENT_FIELDS = ("in", "out", "start", "end", "speed")
+
+
+def segment_problems(scene, fps):
+    """Problems of one #timeline scene's numbers and segments; [] = fine."""
+    bad = [k for k in SEGMENT_FIELDS if scene.get(k) is not None and not _num(scene.get(k))]
+    if bad:
+        return ["%s must be a number" % ", ".join(bad)]
+    segs = scene.get("segments")
+    if segs is None:
+        return []
+    if not isinstance(segs, list) or not segs:
+        return ["segments must be a non-empty list"]
+    for i, s in enumerate(segs):
+        if not isinstance(s, dict) or not all(_num(s.get(k)) for k in SEGMENT_FIELDS):
+            return ["segment %d needs numbers %s" % (i + 1, ", ".join(SEGMENT_FIELDS))]
+    out = []
+    for i, s in enumerate(segs):
+        n = "segment %d" % (i + 1)
+        if not s["speed"] > 0:
+            out.append(n + ": speed must be > 0")
+        elif not (s["in"] >= 0 and s["out"] > s["in"] and s["end"] > s["start"]):
+            out.append(n + ": needs 0 <= in < out and start < end")
+        elif abs(s["end"] - s["start"] - (s["out"] - s["in"]) / s["speed"]) > 1000.0 / fps + 1e-6:
+            out.append(n + ": end - start differs from (out - in) / speed by more than one frame")
+        if i and s["start"] != segs[i - 1]["end"]:
+            out.append(n + ": start must equal the previous end")
+        if i and s["in"] < segs[i - 1]["out"]:
+            out.append(n + ": in is before the previous out")
+    if all(_frame(s["end"], fps) <= _frame(s["start"], fps) for s in segs):
+        out.append("segments show no output frame")
+    first, last = segs[0], segs[-1]
+    if first["start"] != scene.get("start"):
+        out.append("first segment start must equal the scene start")
+    if last["end"] != scene.get("end"):
+        out.append("last segment end must equal the scene end")
+    if scene.get("in") != first["in"]:
+        out.append("scene in must equal the first segment in")
+    if scene.get("out") != last["out"]:
+        out.append("scene out must equal the last segment out")
+    if scene.get("speed") is not None:
+        out.append("scene speed must be omitted with segments")
+    return out
+
+
+def render_fps(data):
+    """Output fps as render.mjs picks it: the lowest fps of the clips on the timeline (all clips
+    while there is no timeline), else 25."""
+    clips = (data.get("events") or {}).get("clips") or {}
+    scenes = (data.get("timeline") or {}).get("scenes") or []
+    ids = [s.get("id") for s in scenes if isinstance(s, dict)] or list(clips)
+    return min([clips[i]["fps"] for i in ids if isinstance(clips.get(i), dict) and clips[i].get("fps")] or [25])
+
+
+def _clip_path(f):
+    return posixpath.normpath(str(f).replace("\\", "/"))
+
+
+def shared_clip_overruns(data):
+    """Scenes that show footage of another scene's recording in a clip file they share: that
+    scene's blur and markers do not apply to these frames. A frame at or after the next scene's
+    offset_ms, or before the previous scene's scene_end, is one, with no rounding slack."""
+    events = data.get("events") or {}
+    clips = events.get("clips") or {}
+    _, ends = sensitive_tracks(events)
+    fps = render_fps(data)
+    slack = 1000.0 / fps + 1e-6  # for the scene's own scene_start / scene_end only
+    out = []
+    for sc in (data.get("timeline") or {}).get("scenes") or []:
+        sid = sc.get("id")
+        clip = clips.get(sid)
+        file = clip and (sc.get("clip") or clip.get("file"))
+        if not file or not all(_num(sc.get(k)) for k in ("in", "start", "end")):
+            continue
+        off = clip.get("offset_ms", 0)
+        others = [(i, c.get("offset_ms", 0)) for i, c in clips.items()
+                  if i != sid and c.get("file") and _clip_path(c["file"]) == _clip_path(file)]
+        later = [o for _, o in others if o > off]
+        earlier = [(i, o) for i, o in others if o < off]
+        times = _frame_times(clip, sc, 0, fps)
+        if not times:
+            continue
+        first, last = min(times), max(times)
+        late = later and (last + off >= min(later) - 1e-6
+                          or (sid in ends and last > ends[sid] + slack))
+        prev_end = max([o + ends[i] for i, o in earlier if i in ends], default=None)
+        early = earlier and (first < -slack
+                             or (prev_end is not None and first + off < prev_end - 1e-6))
+        if late or early:
+            out.append({"scene": sid, "why": "shows another scene's footage of the shared clip file "
+                                             "(clip ms %d..%d, own offset_ms %d)"
+                                             % (first + off, last + off, off)})
+    return out
+
+
+def timeline_problems(data):
+    scenes = (data.get("timeline") or {}).get("scenes")
+    if not isinstance(scenes, list) or not scenes:
+        raise CliError(2, "#timeline with scenes is required (owner sync-editor)")
+    fps = render_fps(data)
+    clips = (data.get("events") or {}).get("clips")
+    out, seen, prev_end = [], set(), None
+    for i, sc in enumerate(scenes):
+        sid = sc.get("id") if isinstance(sc, dict) else None
+        if not sid:
+            out.append({"scene": None, "why": "scene %d has no id" % (i + 1)})
+            continue
+        why = []
+        if sid in seen:
+            why.append("duplicate scene id")
+        seen.add(sid)
+        if isinstance(clips, dict) and sid not in clips:
+            why.append("no #events.clips entry")
+        if not all(_num(sc.get(k)) for k in ("in", "start", "end")):
+            why.append("needs numbers in, start, end")
+        else:
+            if not (sc["in"] >= 0 and sc["end"] > sc["start"]):
+                why.append("needs 0 <= in and start < end")
+            if prev_end is not None and sc["start"] < prev_end:
+                why.append("starts before the previous scene ends")
+            prev_end = sc["end"]
+        speed = sc.get("speed")
+        if sc.get("segments") is None:
+            if _num(speed) and speed <= 0:
+                why.append("speed must be > 0")
+            if _num(sc.get("in")) and _num(sc.get("out")) and sc["out"] <= sc["in"]:
+                why.append("needs in < out")
+        out += [{"scene": sid, "why": w} for w in why + segment_problems(sc, fps)]
+    return out + ([] if out else shared_clip_overruns(data))
+
+
+def require_segments_ok(data):
+    fps = render_fps(data)
+    seen = set()
+    for sc in (data.get("timeline") or {}).get("scenes") or []:
+        problems = segment_problems(sc, fps)
+        if sc.get("id") in seen:
+            problems = ["duplicate scene id"] + problems
+        seen.add(sc.get("id"))
+        if problems:
+            raise CliError(2, "#timeline scene %s: %s" % (sc.get("id", "?"), "; ".join(problems)))
+
+
+def _inside(out_ms, in_ms, speed, n, fps):
+    """Last of n local frames whose clip time is before out_ms; later frames hold it."""
+    k = math.ceil((out_ms - _frame(in_ms, fps) * 1000.0 / fps) / (1000.0 / fps * speed) - 1e-6) - 1
+    return max(0, min(n - 1, k))
+
+
+def _shots(tl, fps):
+    """(frames, last local frame, in ms, speed) per run of output frames of one scene."""
+    segs = tl.get("segments")
+    if not segs:
+        n = max(1, _frame(tl["end"] - tl["start"], fps))
+        speed = tl.get("speed") or 1
+        last = _inside(tl["out"], tl["in"], speed, n, fps) if _num(tl.get("out")) else n - 1
+        return [(n, last, tl["in"], speed)]
+    out = []
+    for s in segs:
+        n = _frame(s["end"], fps) - _frame(s["start"], fps)
+        if n > 0:
+            out.append((n, _inside(s["out"], s["in"], s["speed"], n, fps), s["in"], s["speed"]))
+    return out
+
+
 def _frame_times(clip, tl, end_t, fps_out):
-    """Scene-ms times of the frames that reach the picture, mirroring remotion/src/DemoVideo.tsx:
-    with a #timeline scene, output frames round(start)..round(start)+round(end-start)-1 at fps_out,
-    each showing clip ms round(in)/fps + k*speed/fps; without one, every clip frame of the scene."""
+    """Scene-ms times of the frames that reach the picture, mirroring remotion/src/timemap.mjs:
+    with a #timeline scene, its output frames (per segment, else round(end-start) of them), each
+    showing clip ms round(in)/fps + j*speed/fps; without one, every clip frame of the scene."""
     off = clip.get("offset_ms", 0)
     if tl:
-        fr = lambda ms: int(math.floor(ms * fps_out / 1000.0 + 0.5))  # JS Math.round, not banker's
-        n = max(1, fr(tl["end"] - tl["start"]))
-        base = fr(tl["in"]) * 1000.0 / fps_out
-        speed = tl.get("speed") or 1
-        return [base + k * 1000.0 / fps_out * speed - off for k in range(n)]
+        out = []
+        for n, last, in_ms, speed in _shots(tl, fps_out):
+            base = _frame(in_ms, fps_out) * 1000.0 / fps_out
+            out += [base + min(k, last) * 1000.0 / fps_out * speed - off for k in range(n)]
+        return out
     cf = clip.get("fps") or fps_out
     out, k = [], 0
     while True:
@@ -436,6 +616,44 @@ def _frame_times(clip, tl, end_t, fps_out):
         k += 1
 
 
+def map_time(data, scene, times):
+    """Scene ms -> final-timeline ms; a time that is not in the video maps to the next kept moment."""
+    events = data.get("events")
+    clip = ((events or {}).get("clips") or {}).get(scene)
+    if not clip:
+        raise CliError(2, "no #events.clips entry for scene %s" % scene)
+    sc = next((s for s in (data.get("timeline") or {}).get("scenes") or [] if s.get("id") == scene), None)
+    if not sc:
+        raise CliError(2, "#timeline has no scene %s" % scene)
+    require_segments_ok(data)
+    segs = sc.get("segments")
+    if not segs:
+        if not all(_num(sc.get(k)) for k in ("in", "start", "end")):
+            raise CliError(2, "#timeline scene %s needs numbers in, start, end" % scene)
+        speed = sc.get("speed") or 1
+        # the renderer plays start..end from `in` and holds the last frame from `out` on
+        stop, end = sc["in"] + (sc["end"] - sc["start"]) * speed, sc["end"]
+        if _num(sc.get("out")) and sc["out"] < stop:
+            stop, end = sc["out"], sc["start"] + (sc["out"] - sc["in"]) / speed
+        segs = [{"in": sc["in"], "out": stop, "start": sc["start"], "end": end, "speed": speed}]
+    res = []
+    for t in times:
+        c = t + clip.get("offset_ms", 0)
+        # in <= clip time < out, as rendered; only the very end of the last segment counts as kept
+        seg = next((s for s in segs if c < s["out"]), None)
+        if seg is None and c == segs[-1]["out"]:
+            seg = segs[-1]
+        if seg is None:
+            final, cut = segs[-1]["end"], True
+        elif c < seg["in"]:
+            final, cut = seg["start"], True
+        else:
+            final, cut = min(seg["end"], seg["start"] + (c - seg["in"]) / seg["speed"]), False
+        res.append({"t": int(t) if float(t).is_integer() else t, "final": int(math.floor(final + 0.5)),
+                    "cut": cut})
+    return {"scene": scene, "times": res}
+
+
 def check_blur(data):
     events, blur = data.get("events"), data.get("blur")
     if not isinstance(events, dict) or not isinstance(events.get("clips"), dict):
@@ -445,13 +663,16 @@ def check_blur(data):
     clips = events["clips"]
     regions = blur.get("regions") or []
     tracks, ends = sensitive_tracks(events)
-    # Checked at every frame that reaches the picture (render fps = lowest clip fps, as render.mjs).
-    # With #timeline only the selected in..out counts; without it (blur runs in parallel with
+    # Checked at every frame that reaches the picture (render fps as render.mjs picks it).
+    # With #timeline only the selected in..out (of each segment) counts; without it (blur runs in parallel with
     # sync-editor) every clip frame of the scene does.
-    fps_out = min([c["fps"] for c in clips.values() if isinstance(c, dict) and c.get("fps")] or [25])
+    require_segments_ok(data)
+    fps_out = render_fps(data)
     tl_by_id = {s["id"]: s for s in (data.get("timeline") or {}).get("scenes") or []
                 if all(k in s for k in ("id", "in", "start", "end"))}
-    invalid, weak, gaps = [], {}, {}
+    # no sensitive marker anywhere: nothing can leak (check-timeline still reports an overrun)
+    invalid = [dict(p, owner="sync-editor") for p in shared_clip_overruns(data)] if tracks else []
+    weak, gaps = {}, {}
     samples = 0
     for (scene, label), pts in sorted(tracks.items()):
         clip = clips.get(scene)
@@ -485,7 +706,9 @@ def check_blur(data):
             need = max(BLUR_MIN_STRENGTH, BLUR_STRENGTH_PER_H * max(b0[3], b1[3]))
             last = nxt is None or nxt[1] is None
             for fi, t in enumerate(frames):
-                if t < t0 or t > t1 or (t == t1 and not last):
+                # a track with no later marker is still on screen: every frame shown after it counts,
+                # also past scene_end
+                if t < t0 or (nxt is not None and (t > t1 or (t == t1 and not last))):
                     continue
                 req = _rect(box, -EDGE_TOLERANCE_PX)
                 req = (max(0, req[0]), max(0, req[1]), min(fw, req[2]), min(fh, req[3]))
@@ -528,6 +751,17 @@ def cmd_check_blur(args, path):
     res = check_blur(read_project(path))
     print(json.dumps(res, ensure_ascii=False, indent=2))
     return 0 if res["pass"] else 1
+
+
+def cmd_check_timeline(args, path):
+    problems = timeline_problems(read_project(path))
+    print(json.dumps({"pass": not problems, "problems": problems}, ensure_ascii=False, indent=2))
+    return 1 if problems else 0
+
+
+def cmd_map_time(args, path):
+    print(json.dumps(map_time(read_project(path), args.scene, args.t), ensure_ascii=False, indent=2))
+    return 0
 
 
 class Parser(argparse.ArgumentParser):
@@ -573,6 +807,12 @@ def build_parser():
     sub.add_parser("check-blur", parents=[common],
                        help="geometric privacy check at every rendered frame: #blur covers every "
                             "sensitive marker (exit 1 = fail)")
+    sub.add_parser("check-timeline", parents=[common],
+                   help="validate #timeline scenes and segments (exit 1 = fail)")
+    m = sub.add_parser("map-time", parents=[common],
+                       help="scene ms (#events marker t) -> final-timeline ms")
+    m.add_argument("--scene", required=True, help="scene id, e.g. s01")
+    m.add_argument("--t", type=float, action="append", required=True, help="scene ms; repeatable")
     return p
 
 
@@ -584,7 +824,8 @@ def main(argv=None):
             pass
     args = build_parser().parse_args(argv)
     handlers = {"init": cmd_init, "get": cmd_get, "set": cmd_set, "keys": cmd_keys,
-                "deps": cmd_deps, "owner": cmd_owner, "check-blur": cmd_check_blur}
+                "deps": cmd_deps, "owner": cmd_owner, "check-blur": cmd_check_blur,
+                "check-timeline": cmd_check_timeline, "map-time": cmd_map_time}
     try:
         path = None if args.cmd in ("deps", "owner") else project_path(args)
         return handlers[args.cmd](args, path)

@@ -7,7 +7,7 @@ color: green
 
 # packager
 
-Inputs: `media/final-*.mp4`, `final.vtt`, `brief.md`, `demo.yaml` (`voice.language`), `localization.md` (chapter titles, strings; when it exists), `qa.md` (must say PASS), `project.json#timeline`, `#motion`, `#blur`, and when they exist `art/thumb.svg` (approved thumbnail art layer) and `project.json#art`.
+Inputs: `media/final-*.mp4`, `final.vtt` (captions on), `brief.md`, `demo.yaml` (`voice.language`), `localization.md` (chapter titles, strings; when it exists), `qa.md` (must say PASS), `project.json#timeline`, `#motion`, `#blur`, and when they exist `art/thumb.svg` (approved thumbnail art layer) and `project.json#art`.
 Load skill `media-specs` (thumbnail size, title/description limits, chapter rules, `#delivery.thumb_ms`) and, for the art thumbnail, `motion-fx` (`render.mjs` CLI) and `key-art` (self-check Q2, Q8, P3).
 
 ## Tool check
