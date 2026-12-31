@@ -1,7 +1,7 @@
 ---
 name: render-engineer
 description: "Renders the final videos in one pass per aspect ratio and measures the result. Use PROACTIVELY when the timeline, effects, captions and mix a video needs are ready."
-model: haiku
+model: sonnet
 color: orange
 ---
 

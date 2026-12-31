@@ -1,7 +1,7 @@
 ---
 name: app-scout
 description: "Explores the app or its feature docs and maps flows, screens and selectors. Use PROACTIVELY when the flows to film are not mapped yet or the app changed."
-model: inherit
+model: sonnet
 color: cyan
 ---
 

@@ -1,7 +1,7 @@
 ---
 name: sync-editor
 description: "Fits the raw clips to the voice-over or storyboard timing on one timeline: pad, trim, cut, change speed. Use PROACTIVELY when new clips or voice-over must be aligned, or audio and video drift."
-model: inherit
+model: sonnet
 color: magenta
 ---
 

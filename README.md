@@ -86,7 +86,7 @@ All are `/demo-studio:<name>`. Claude can also start or chain them itself; your 
 
 ## Agents
 
-Only `demo-director` runs pipelines; the others each do one job and write only their own files.
+Only `demo-director` runs pipelines; the others each do one job and write only their own files. The director runs in your session, so it uses the model you picked there (opus recommended).
 
 <img src="docs/images/roster.png" alt="A team of 19 agents, three per row, each with its character and one job: demo-director (highlighted, the only one that runs pipelines), toolsmith, demo-strategist, app-scout, storyboarder, scriptwriter, localizer, art-designer, voice-producer, scene-automator, capture-operator, privacy, sync-editor, motion-designer, caption-writer, sound-mixer, render-engineer, demo-qa, packager.">
 
@@ -94,23 +94,23 @@ Only `demo-director` runs pipelines; the others each do one job and write only t
 |---|---|---|
 | `demo-director` | Pick the pipeline, delegate, ask you at the gates, keep the resume point | opus |
 | `toolsmith` | Suggests the tools a stage needs (read-only); installs only what you approved | haiku |
-| `demo-strategist` | Audience, goal, message, CTA, flows; creates `demo.yaml` | inherit |
-| `app-scout` | Explore the app, check platform, map flows and selectors | inherit |
+| `demo-strategist` | Audience, goal, message, CTA, flows; creates `demo.yaml` | sonnet |
+| `app-scout` | Explore the app, check platform, map flows and selectors | sonnet |
 | `storyboarder` | Scenes and shots: on-screen action, camera intent, duration | opus |
 | `scriptwriter` | Narration per scene (and step band text) that fits the recording, in the source `language` | opus |
-| `localizer` | When `language` differs from `voice.language`: translate narration and on-screen strings, UI-term glossary, lexicon proposals | inherit |
+| `localizer` | When `language` differs from `voice.language`: translate narration and on-screen strings, UI-term glossary, lexicon proposals | sonnet |
 | `voice-producer` | Text-to-speech per scene; measure durations | haiku |
-| `scene-automator` | Scene scripts at natural pace (`flow.json` on Android); rehearsal | inherit |
-| `capture-operator` | Record the scripts unmodified; save raw clips and look at the footage | haiku |
-| `privacy` | Blur what you name (no fake data); audit key art for private data, never edit it | haiku |
-| `sync-editor` | Fit clips to the voice-over, else to the on-screen text: pad, trim, cut, speed | inherit |
-| `motion-designer` | Zoom/pan on clicks, highlights, spotlight, callouts, speed labels, title cards, device frames | inherit |
+| `scene-automator` | Scene scripts at natural pace (`flow.json` on Android); rehearsal | sonnet |
+| `capture-operator` | Record the scripts unmodified; save raw clips and look at the footage | sonnet |
+| `privacy` | Blur what you name (no fake data); audit key art for private data, never edit it | sonnet |
+| `sync-editor` | Fit clips to the voice-over, else to the on-screen text: pad, trim, cut, speed | sonnet |
+| `motion-designer` | Zoom/pan on clicks, highlights, spotlight, callouts, speed labels, title cards, device frames | sonnet |
 | `caption-writer` | Word-timed captions | haiku |
 | `sound-mixer` | Music, ducking, loudness (default -14 LUFS, -1 dBTP; set in `demo.yaml`) | haiku |
-| `render-engineer` | One-pass render to 16:9, 9:16, 1:1; measure the result | haiku |
-| `demo-qa` | What machines cannot measure: spelling, broken UI, pacing, leaked personal data; PASS/FAIL. Art mode: Q1-Q10, including the chosen style | inherit |
-| `art-designer` | Marketing images from `brief.md` or a source doc: static SVG + PNG, text only from repo files; proposes where to place them | inherit |
-| `packager` | Thumbnail, chapters, title, description, delivery manifest | haiku |
+| `render-engineer` | One-pass render to 16:9, 9:16, 1:1; measure the result | sonnet |
+| `demo-qa` | What machines cannot measure: spelling, broken UI, pacing, leaked personal data; PASS/FAIL. Art mode: Q1-Q10, including the chosen style | opus |
+| `art-designer` | Marketing images from `brief.md` or a source doc: static SVG + PNG, text only from repo files; proposes where to place them | opus |
+| `packager` | Thumbnail, chapters, title, description, delivery manifest | sonnet |
 
 ## Skills
 

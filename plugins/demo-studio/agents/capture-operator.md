@@ -1,7 +1,7 @@
 ---
 name: capture-operator
 description: "Records the rehearsed scenes unmodified and saves raw clips with their event markers. Use PROACTIVELY when scenes passed their dry run and must be recorded, or a scene must be re-shot."
-model: haiku
+model: sonnet
 color: red
 ---
 

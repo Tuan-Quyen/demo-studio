@@ -1,7 +1,7 @@
 ---
 name: art-designer
 description: "Designs marketing images as SVG and PNG: title and end cards, thumbnail art, hero, social, pipeline and roster images. Use PROACTIVELY when a demo video or a doc needs them, or their look must change."
-model: inherit
+model: opus
 color: pink
 ---
 

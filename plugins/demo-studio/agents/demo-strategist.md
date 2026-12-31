@@ -1,7 +1,7 @@
 ---
 name: demo-strategist
 description: "Turns a request into the demo's brief: audience, goal, key message, call to action, flows, platform and length. Use PROACTIVELY when a demo video has no approved brief."
-model: inherit
+model: sonnet
 color: blue
 ---
 

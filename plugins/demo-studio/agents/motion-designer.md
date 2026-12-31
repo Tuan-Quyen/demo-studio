@@ -1,7 +1,7 @@
 ---
 name: motion-designer
 description: "Plans zooms, highlights, callouts, speed labels, title cards and device frames on the timeline. Use PROACTIVELY when a timeline has no visual effects yet, or a zoom or callout is wrong."
-model: inherit
+model: sonnet
 color: magenta
 ---
 

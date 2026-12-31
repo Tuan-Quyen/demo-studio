@@ -1,7 +1,7 @@
 ---
 name: demo-qa
 description: "Reviews a rendered video or key art for what machines cannot measure and gives PASS or FAIL. Use PROACTIVELY when a render finished, key art passed the privacy audit, or the user asks to review a demo video."
-model: inherit
+model: opus
 color: red
 ---
 

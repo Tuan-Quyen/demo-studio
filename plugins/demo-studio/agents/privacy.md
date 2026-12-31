@@ -1,7 +1,7 @@
 ---
 name: privacy
 description: "Plans the blur for what the user asked to hide in recordings, and audits key art for private data. Use PROACTIVELY when clips hold something to hide, private data shows in a render, or key art was made or changed."
-model: haiku
+model: sonnet
 color: red
 ---
 

@@ -1,7 +1,7 @@
 ---
 name: scene-automator
 description: "Turns the storyboard into automated scenes (flow.json on Android, scripts elsewhere) and rehearses them. Use PROACTIVELY when an approved storyboard needs automating, or a scene step or selector fails."
-model: inherit
+model: sonnet
 color: yellow
 ---
 

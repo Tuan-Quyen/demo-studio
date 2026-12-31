@@ -125,6 +125,7 @@ Only two kinds of video file exist: raw clips (`sNN.raw.*`) and finals. Blur, mo
 **Prompts**
 - Agent/command Markdown references scripts as `python ${CLAUDE_PLUGIN_ROOT}/scripts/...`; keep that form.
 - Pipelines never commit or push.
+- `model` (agents): always fixed, never `inherit`. `opus` = creative work and the final judge, `sonnet` = judgement or real actions, `haiku` = scripted work with a measured pass/fail. Same value in the `run-kits` and README rosters.
 - `description` (agents, skills, commands): one line on what it does, plus when to use it (agents: "Use PROACTIVELY when ..."). Files written, steps and limits belong in the body.
 - Privacy: hiding is opt-in (`privacy.blur` / `privacy.real_data`; default nothing, demos use test data). What is hidden is blurred, never replaced with fake data.
 

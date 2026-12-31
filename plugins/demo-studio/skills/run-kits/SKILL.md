@@ -13,25 +13,25 @@ Plugin files: `${CLAUDE_PLUGIN_ROOT}/…`. Commands: `/demo-studio:<name>`. Only
 |---|---|---|---|
 | `demo-director` | classify request, pick pipeline, delegate, keep resume point, record the user's decisions; after gate GA only, place approved art in the repo | `.demo/STATE.md`, user decisions in `demo.yaml`, repo files after GA | opus |
 | `toolsmith` | `suggest` (read-only): what a stage needs, options, plan · `install`: only the approved features | `.demo/.venv`, `toolkit.json` | haiku |
-| `demo-strategist` | content stage: audience, goal, message, CTA, flows (prose), platform and length | `brief.md`, `demo.yaml` (create) | inherit |
-| `app-scout` | explore app, check it matches `platform` in `demo.yaml`, map flows/selectors | `app-map.md` | inherit |
+| `demo-strategist` | content stage: audience, goal, message, CTA, flows (prose), platform and length | `brief.md`, `demo.yaml` (create) | sonnet |
+| `app-scout` | explore app, check it matches `platform` in `demo.yaml`, map flows/selectors | `app-map.md` | sonnet |
 | `storyboarder` | scenes and shots: on-screen action, camera intent, duration | `storyboard.md` | opus |
 | `scriptwriter` | per-scene narration and, for `step_band`, the Band copy, in `language`, to fit the recording | `narration.md` | opus |
-| `localizer` | only when `language` ≠ `voice.language`: translate narration and Band copy, UI-term glossary, lexicon proposals, on-screen strings | `localization.md`, `narration.<voice.language>.md` | inherit |
-| `art-designer` | marketing images from `brief.md` + `localization.md` (video) or a source doc (standalone): static SVG + PNG (skill `key-art`); proposes the repo placement | `art/<id>.svg` + `.png`, `art/assets/*.png` (approved character images, or a character sheet + its crops), `art/readme-snippet.md` (standalone), `#art` | inherit |
+| `localizer` | only when `language` ≠ `voice.language`: translate narration and Band copy, UI-term glossary, lexicon proposals, on-screen strings | `localization.md`, `narration.<voice.language>.md` | sonnet |
+| `art-designer` | marketing images from `brief.md` + `localization.md` (video) or a source doc (standalone): static SVG + PNG (skill `key-art`); proposes the repo placement | `art/<id>.svg` + `.png`, `art/assets/*.png` (approved character images, or a character sheet + its crops), `art/readme-snippet.md` (standalone), `#art` | opus |
 | `voice-producer` | voice samples, then TTS or own-voice VO per scene (skill `voice-over`), measure duration | `media/sNN.vo.wav`, `#voice` | haiku |
-| `scene-automator` | action-only scene scripts at natural pace, `mark()`, dry-run | android: `flow.json` (+ `run/`) · others: `scenes.<platform>.*`, `demo_ctx.py`, `mobile_driver.py` (copy, ios) | inherit |
-| `capture-operator` | record the script unmodified, collect markers, save raw clips, look at the footage | `media/*.raw.*`, `#events` | haiku |
-| `privacy` | recordings, only when the user named something to hide: blur regions over time; art: audit only, never blurs or edits it; no fake data, no video | `#blur`, `#privacy` | haiku |
-| `sync-editor` | fit clips to the VO, else to the text or storyboard: pad, trim, cut, speed | `#timeline` | inherit |
-| `motion-designer` | zoom/pan on click, highlights, callouts, speed labels, title cards, device frames | `#motion` | inherit |
+| `scene-automator` | action-only scene scripts at natural pace, `mark()`, dry-run | android: `flow.json` (+ `run/`) · others: `scenes.<platform>.*`, `demo_ctx.py`, `mobile_driver.py` (copy, ios) | sonnet |
+| `capture-operator` | record the script unmodified, collect markers, save raw clips, look at the footage | `media/*.raw.*`, `#events` | sonnet |
+| `privacy` | recordings, only when the user named something to hide: blur regions over time; art: audit only, never blurs or edits it; no fake data, no video | `#blur`, `#privacy` | sonnet |
+| `sync-editor` | fit clips to the VO, else to the text or storyboard: pad, trim, cut, speed | `#timeline` | sonnet |
+| `motion-designer` | zoom/pan on click, highlights, callouts, speed labels, title cards, device frames | `#motion` | sonnet |
 | `caption-writer` | caption cues (word-timed with voice), step band text | `#captions` | haiku |
 | `sound-mixer` | music, ducking, loudness targets from `demo.yaml` (default −14 LUFS / −1 dBTP) | `#mix` | haiku |
-| `render-engineer` | single-pass render 16:9, 9:16, 1:1; measure while rendering | `media/final-*.mp4`, `final.vtt`, `#checks` | haiku |
-| `demo-qa` | what machines cannot measure: spelling, broken UI, pacing, leaked PII (hiding on) → PASS/FAIL; art mode checks the art set | `qa.md` (video, G3), `qa-art.md` (art) | inherit |
-| `packager` | thumbnail, chapters, title, description, manifest | `media/thumb.png`, `#delivery` | haiku |
+| `render-engineer` | single-pass render 16:9, 9:16, 1:1; measure while rendering | `media/final-*.mp4`, `final.vtt`, `#checks` | sonnet |
+| `demo-qa` | what machines cannot measure: spelling, broken UI, pacing, leaked PII (hiding on) → PASS/FAIL; art mode checks the art set | `qa.md` (video, G3), `qa-art.md` (art) | opus |
+| `packager` | thumbnail, chapters, title, description, manifest | `media/thumb.png`, `#delivery` | sonnet |
 
-19 agents. `#key` = `project.json#key`. Only the owner writes its file or key; everyone reads.
+19 agents. The director runs as the main session, so it uses the session's model. `#key` = `project.json#key`. Only the owner writes its file or key; everyone reads.
 
 ## 2. Stages, commands, gates
 

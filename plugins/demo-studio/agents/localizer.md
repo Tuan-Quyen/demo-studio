@@ -1,7 +1,7 @@
 ---
 name: localizer
 description: "Translates the narration and on-screen text into the voice language and keeps UI terms consistent. Use PROACTIVELY when `language` differs from `voice.language`, or a translation or UI term is wrong."
-model: inherit
+model: sonnet
 color: green
 ---
 

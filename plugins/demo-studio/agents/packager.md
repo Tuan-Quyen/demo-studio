@@ -1,7 +1,7 @@
 ---
 name: packager
 description: "Prepares delivery: thumbnail, chapters, title, description and manifest. Use PROACTIVELY when QA passed and the user approved the finals."
-model: haiku
+model: sonnet
 color: green
 ---
 
