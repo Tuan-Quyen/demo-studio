@@ -461,6 +461,55 @@ class RowSwipe(Base):
         self.assertFalse(os.path.exists(self.path("run", "performed.json")))
 
 
+class RowIndex(Base):
+    """`in` with an index swipes that row or none."""
+
+    def step(self, **in_):
+        return {"id": "sw", "scene": "s01", "do": "scroll", "way": "left", "in": in_, "danger": "delete"}
+
+    def run_rows(self, **in_):
+        self.d.screens["home"] = [el("Invoices", (10, 70, 100, 20), "View", clickable=False),
+                                  el("Row", (10, 200, 190, 40)), el("Row", (10, 300, 190, 40))]
+        return self.go(flow(steps=[self.step(**in_)]), "run", "--fast", "--rehearse-danger", "sw")
+
+    def test_the_requested_row_is_swiped(self):
+        self.assertEqual(self.run_rows(text="Row", index=1), 0, self.err)
+        self.assertEqual([a[2] for a in self.d.actions if a[0] == "swipe"], [320])
+
+    def test_too_few_rows_swipes_nothing(self):
+        self.assertEqual(self.run_rows(text="Row", index=2), 10, self.err)
+        self.assertIn("row not on screen", self.err)
+        self.assertEqual(self.d.actions, [])
+        self.assertFalse(os.path.exists(self.path("run", "performed.json")))
+
+    def test_a_row_selector_must_name_a_row(self):
+        for in_ in ({"xy": [50, 220]}, {"xy": [50, 220], "text": "Row"}):
+            self.assertEqual(self.go(flow(steps=[self.step(**in_)]), "check"), 2, in_)
+            self.assertIn("sw.in", self.err)
+
+
+class Edge(Base):
+    """A target at the screen edge the swipe cannot help is tapped, not reported missing."""
+
+    def seek(self, rect, way):
+        title = el("Invoices", (10, 70, 100, 20), "View", clickable=False)
+        self.d.screens["home"] = [title, el("More", rect)]  # a swipe changes nothing
+        step = {"id": "a", "scene": "s01", "do": "tap", "target": {"text": "More"}, "scroll": way}
+        self.assertEqual(self.go(flow(steps=[step]), "run", "--fast"), 0, self.err)
+        self.assertIn(("tap", "More"), self.d.actions)
+        return sum(1 for a in self.d.actions if a[0] == "swipe")
+
+    def test_flush_with_the_far_edge_needs_no_swipe(self):
+        self.assertEqual(self.seek((0, 200, 60, 40), "left"), 0)
+        self.setUp()
+        self.assertEqual(self.seek((156, 200, 60, 40), "right"), 0)
+
+    def test_incoming_edge_that_cannot_move_is_accepted(self):
+        self.assertEqual(self.seek((156, 200, 60, 40), "left"), 1)
+        self.setUp()
+        self.assertEqual(self.seek((0, 200, 60, 40), "right"), 1)
+
+
 class BrokenVideo(FakeVideo):
     """Like ffmpeg: the source stays. Conversion number `fail` leaves half a file and fails."""
 

@@ -755,13 +755,15 @@ def voiced(cfg):
 
 def text_rule(keys, cfg, text, band=False):
     """Rule that re-runs `keys` and, when the text they need is missing, has it written first."""
-    missing = not text.get("narration") or (band and not text.get("band"))
-    if not missing:
-        return {"keys": keys}
-    pre = ["scriptwriter"]
+    pre = []
+    if not text.get("narration") or (band and not text.get("band")):
+        pre.append("scriptwriter")
     src, tgt = cfg.get("language"), cfg["voice"]["language"]
-    if src and src != tgt and not text.get("translation"):
+    # new source text makes an existing translation stale
+    if src and src != tgt and (pre or not text.get("translation") or (band and not text.get("translation_band"))):
         pre.append("localizer")
+    if not pre:
+        return {"keys": keys}
     return {"keys": keys, "pre": pre, "gates": ["text"]}
 
 
@@ -805,7 +807,7 @@ def flatten(cfg, prefix=""):
 
 def compute_diff(old, new, text=None):
     """old: snapshot config or None; new: effective config; text: what narration files exist
-    ({"narration", "band", "translation"}). Returns a result dict."""
+    ({"narration", "band", "translation", "translation_band"}). Returns a result dict."""
     text = text or {}
     res = {"baseline": old is not None, "changed": [], "pre": [], "gates": [],
            "rerun": [], "needs_user": False, "notes": []}
@@ -836,8 +838,13 @@ def compute_diff(old, new, text=None):
                 if note not in res["notes"]:
                     res["notes"].append(note)
                 continue
-            rule = {"pre": lpre, "gates": ["text"], "keys": ["art", "voice" if voiced(new) else "captions"],
-                    "needs_user": True}
+            if voiced(new):
+                text_keys = ["voice"]
+            elif (new.get("captions") or {}).get("enabled") is False:
+                text_keys = []  # no voice, no captions: only the art has text
+            else:
+                text_keys = ["timeline", "captions"]  # silent timing is the reading time
+            rule = {"pre": lpre, "gates": ["text"], "keys": ["art"] + text_keys, "needs_user": True}
         elif rule.get("dynamic") == "engine":
             eo, en = render_engine(old), render_engine(new)
             if eo == en:
@@ -1040,10 +1047,13 @@ def text_state(path, cfg):
         except (OSError, UnicodeDecodeError):
             return None
 
+    def has_band(body):
+        return bool(body and re.search(r"(?im)^#+\s*band copy", body))
+
     narration = read("narration.md")
-    return {"narration": narration is not None,
-            "band": bool(narration and re.search(r"(?im)^#+\s*band copy", narration)),
-            "translation": read("narration.%s.md" % cfg["voice"]["language"]) is not None}
+    translation = read("narration.%s.md" % cfg["voice"]["language"])
+    return {"narration": narration is not None, "band": has_band(narration),
+            "translation": translation is not None, "translation_band": has_band(translation)}
 
 
 # ------------------------------------------------------------------------- pending

@@ -349,7 +349,9 @@ def check_flow(flow, base):
             bad.append("%s: scroll must be down, up, left, right or none" % sid)
         target = sel("%s.target" % sid, s["target"]) if "target" in s else None
         if "in" in s:
-            sel("%s.in" % sid, s["in"])
+            row = sel("%s.in" % sid, s["in"])
+            if row and (row.xy or not (row.rx or row.id or row.cls)):
+                bad.append("%s.in: a row selector needs text, l10n, id or cls, not xy" % sid)
         for k in ("expect", "gone", "empty"):
             for raw in _many(s, k):
                 sel("%s.%s" % (sid, k), raw)
@@ -1181,8 +1183,10 @@ class Run:
             if len(found) > sel.index:
                 el = found[sel.index]
                 x, _, w, _ = el.rect
-                edge = way in ("left", "right") and (x + w >= width - 60 and w < width * .6 or x <= 8)
-                if not self.covered(el, els) and not (edge and n < 6):
+                # only the side the content comes in from can be clipped usefully
+                edge = (way == "left" and x + w >= width - 60 and w < width * .6) or (way == "right" and x <= 8)
+                stuck = same == [(e.label, e.text, e.rect) for e in els]  # the last swipe moved nothing
+                if not self.covered(el, els) and (stuck or not (edge and n < 6)):
                     return el, tier, n
             elif self.clock() - start < min(2.5, timeout) and n == 0:
                 self.sleep(0.2)
@@ -1203,10 +1207,11 @@ class Run:
         if way in ("left", "right"):
             row = h // 2
             if "in" in s:
-                found = self.sel(s["in"]).hits(els)[0]
-                if not found:
-                    raise md.StepError("row not on screen: %s" % self.sel(s["in"]))
-                row = found[0].center[1]
+                sel = self.sel(s["in"])
+                found = sel.hits(els)[0]
+                if len(found) <= sel.index:
+                    raise md.StepError("row not on screen: %s" % sel)
+                row = found[sel.index].center[1]
             a, b = int(w * .8), int(w * .8 - w * part * 1.6)
             a, b = (a, b) if way == "left" else (b, a)
             self.act("swipe", lambda: self.d.swipe(a, row, b, row, 500), way)

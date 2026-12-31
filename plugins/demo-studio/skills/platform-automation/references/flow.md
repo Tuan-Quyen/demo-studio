@@ -36,7 +36,7 @@ $PY ${CLAUDE_PLUGIN_ROOT}/scripts/flow_run.py $FLOW run --record [--approved id,
 | `do` | the action (block below) |
 | `target` | selector, found by itself; scrolls when it is not visible |
 | `scroll` | way that lookup scrolls: `down` (default), `up`, `left`, `right`, `none` |
-| `in` | selector in the row to swipe sideways: on `scroll` (`way`) and on `tap` / `scroll_to` (`scroll`). Needs `danger` |
+| `in` | selector in the row to swipe sideways: on `scroll` (`way`) and on `tap` / `scroll_to` (`scroll`). `text`, `l10n`, `id` or `cls`, never `xy`; several rows match: set `index` (missing = step failure). Needs `danger` |
 | `expect` / `gone` | selector or list that must appear / disappear (`timeout_ms`, default 10000) |
 | `window` / `window_gone` | the same for an Android window name (system sheets, e.g. `ChooserActivity`) |
 | `measure` | `{name: selector or [x,y,w,h]}`: boxes for spotlights and callouts, emitted as `measure` markers |

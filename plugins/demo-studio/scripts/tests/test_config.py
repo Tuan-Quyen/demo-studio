@@ -914,6 +914,32 @@ class DiffStages(Workspace):
         res = self.diff(base, base + '  band:\n    accent: "#FFFFFF"\n')
         self.assertEqual(self.keys(res), ["checks", "delivery"])
 
+    def test_silent_language_change_retimes(self):
+        cap = "captions:\n  enabled: %s\n"
+        base = "language: en\n" + self.SILENT
+        for enabled in ("true", "false"):
+            res = self.diff(base + "  language: vi\n" + cap % enabled, base + "  language: de\n" + cap % enabled)
+            self.assertEqual("timeline" in self.keys(res), enabled == "true", self.keys(res))
+            self.assertEqual("captions" in self.keys(res), enabled == "true", self.keys(res))
+            self.assertIn("art", self.keys(res))
+
+    def test_new_source_text_outdates_the_translation(self):
+        base = "language: en\n" + self.SILENT + "  language: vi\ncaptions:\n  enabled: true\n  burn_in: true\n"
+        band = "## s01\ntext\n\n## Band copy\n| step | pill | head | sub |\n"
+        after = base + "  layout: step_band\n"
+        for source, translation, pre in (
+                ("## s01\ntext\n", "## s01\nchu\n", ["scriptwriter", "localizer"]),
+                (None, "## s01\nchu\n", ["scriptwriter", "localizer"]),
+                (band, "## s01\nchu\n", ["localizer"]),
+                (band, None, ["localizer"]),
+                (band, band, [])):
+            for name, body in (("narration.md", source), ("narration.vi.md", translation)):
+                if body is not None:
+                    self.narration(body, name)
+                elif os.path.exists(os.path.join(self.dir, name)):
+                    os.remove(os.path.join(self.dir, name))
+            self.assertEqual(self.diff(base, after)["pre"], pre, (source, translation))
+
     def test_music_on_off(self):
         on, off = "music:\n  enabled: true\n", "music:\n  enabled: false\n"
         for before, after in ((off, on), (on, off)):
