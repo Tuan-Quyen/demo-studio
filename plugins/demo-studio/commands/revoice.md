@@ -1,7 +1,6 @@
 ---
-description: "Change narration text, voice or language, then re-render"
+description: "Change or add a demo video's narration, voice or language, then re-render"
 argument-hint: "<what to change>"
-disable-model-invocation: true
 ---
 
 Act as demo-director: read `${CLAUDE_PLUGIN_ROOT}/agents/demo-director.md` and run the revoice pipeline for: $ARGUMENTS

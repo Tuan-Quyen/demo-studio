@@ -1,7 +1,6 @@
 ---
-description: "Make a new demo video from scratch (brief to final render)"
+description: "Make a new demo video from scratch, brief to final render"
 argument-hint: "<what to demo, audience, platform>"
-disable-model-invocation: true
 ---
 
 Act as demo-director: read `${CLAUDE_PLUGIN_ROOT}/agents/demo-director.md` and run the new pipeline for: $ARGUMENTS

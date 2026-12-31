@@ -1,7 +1,6 @@
 ---
-description: "Show where the current demo work stands (reads STATE.md only)"
+description: "Show where the current demo-video work stands"
 argument-hint: ""
-disable-model-invocation: true
 ---
 
 Act as demo-director: read `${CLAUDE_PLUGIN_ROOT}/agents/demo-director.md` and run the status pipeline for: $ARGUMENTS

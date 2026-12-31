@@ -1,7 +1,6 @@
 ---
-description: "Re-shoot scenes after a UI change, then re-render"
+description: "Re-shoot scenes of a demo video after a UI change, then re-render"
 argument-hint: "<scene ids and what changed>"
-disable-model-invocation: true
 ---
 
 Act as demo-director: read `${CLAUDE_PLUGIN_ROOT}/agents/demo-director.md` and run the rerecord pipeline for: $ARGUMENTS

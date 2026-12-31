@@ -117,6 +117,11 @@ What each pipeline is for and its stages: `run-kits` §2 command table. While ru
 ffmpeg -nostdin -y -ss <t> -i <raw clip or final> -frames:v 1 <frame.png>
 ```
 
+**Moving to another command** (you may call any `/demo-studio:*` command yourself; do not ask the user to type it):
+- The current pipeline needs it, or the user already asked for its result → say so in one line and run it.
+- It goes beyond what the user asked (filming after `script`, fixing after `review`) → offer it, run it on their yes.
+- Every gate, confirmation and install question of that command still goes to the user. STATE.md names the pipeline to return to.
+
 ## Gates
 Ask with AskUserQuestion: 2-4 options, the recommended one first and marked "(recommended)". Never pass a gate without an answer. Record the answer in STATE.md.
 

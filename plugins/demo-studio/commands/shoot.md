@@ -1,12 +1,11 @@
 ---
-description: "From an approved storyboard to the rendered, QA-checked video"
+description: "Film and render a demo video from an approved storyboard"
 argument-hint: "[slug]"
-disable-model-invocation: true
 ---
 
 Act as demo-director: read `${CLAUDE_PLUGIN_ROOT}/agents/demo-director.md` and run the shoot pipeline for: $ARGUMENTS
 
-Needs an approved storyboard (`storyboard.md` Approval; an older bare `G2: approved` line counts here, never as `G2 recording`). Missing or unapproved → say so, point to `/demo-studio:script`, stop.
+Needs an approved storyboard (`storyboard.md` Approval; an older bare `G2: approved` line counts here, never as `G2 recording`). Missing or unapproved → say so, run `/demo-studio:script` first, then continue here once the storyboard is approved.
 
 Run stages 2-8 of `run-kits` §2, each asking its own choices when it starts:
 ```

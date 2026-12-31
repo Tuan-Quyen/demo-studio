@@ -65,6 +65,8 @@ Rules (how to ask, "recommended for the rest": director file, **Stage by stage**
 - Render check failure → owner of that key. QA FAIL → owner of the finding, re-render, QA. Same finding 3 rounds → ask the user.
 - **Speed labels:** sync-editor lists the spans in `notes`; the director passes them to motion-designer. `motion.level: none` or ffmpeg without `drawtext` cannot draw them → first re-brief sync-editor with "no labels".
 
+The director may go from one command to another by itself (director file, **Classify the request**); the gates stay.
+
 | Command | For | Stages | Gates |
 |---|---|---|---|
 | `run` | any request; empty = resume | director classifies, then runs one below | per pipeline |

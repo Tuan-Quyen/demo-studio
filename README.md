@@ -67,7 +67,7 @@ brief ─G1─▶ app-map ─▶ storyboard ─▶ RECORD confirmation ─▶ sc
 
 ## Commands
 
-All are `/demo-studio:<name>`.
+All are `/demo-studio:<name>`. Claude can also start or chain them itself; your approval gates always apply.
 
 | Command | Purpose |
 |---|---|

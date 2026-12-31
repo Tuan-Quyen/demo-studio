@@ -1,7 +1,6 @@
 ---
-description: "Fix a problem in the finished video from a symptom"
+description: "Fix a problem in a finished demo video from a symptom"
 argument-hint: "[symptom, e.g. scene 3 out of sync]"
-disable-model-invocation: true
 ---
 
 Act as demo-director: read `${CLAUDE_PLUGIN_ROOT}/agents/demo-director.md` and run the fix pipeline for: $ARGUMENTS

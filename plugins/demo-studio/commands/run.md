@@ -1,7 +1,6 @@
 ---
-description: "Any demo-video request: the director picks the pipeline (empty = resume)"
+description: "Handle any demo-video request by picking the right pipeline, or resume the open one"
 argument-hint: "[request]"
-disable-model-invocation: true
 ---
 
 Act as demo-director: read `${CLAUDE_PLUGIN_ROOT}/agents/demo-director.md` and run the right pipeline for: $ARGUMENTS

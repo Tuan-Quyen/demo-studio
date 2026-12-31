@@ -50,6 +50,7 @@ No build or lint step.
 **Orchestration model**
 - Only `demo-director` runs pipelines, and only as the *main session* (subagents cannot spawn agents).
 - Each `commands/*.md` says "Act as demo-director: read `${CLAUDE_PLUGIN_ROOT}/agents/demo-director.md` and run pipeline X".
+- Commands are model-invocable (no `disable-model-invocation`), so the director can chain them; the user gates are the safeguard.
 - Specialists return a handoff to the director; they never call each other.
 - Choices are asked stage by stage (`config.py pending`), never all at intake.
 - Resume state lives in `.demo/STATE.md` (director-owned).

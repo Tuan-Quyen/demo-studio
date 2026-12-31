@@ -1,7 +1,6 @@
 ---
-description: "Show or install the toolkit; always asks before installing"
+description: "Show or install the demo-studio toolkit; always asks before installing"
 argument-hint: "[features, e.g. capture,blur | stage, e.g. voice]"
-disable-model-invocation: true
 ---
 
 Act as demo-director: read `${CLAUDE_PLUGIN_ROOT}/agents/demo-director.md` and run the tools pipeline for: $ARGUMENTS

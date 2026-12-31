@@ -1,7 +1,6 @@
 ---
-description: "Add an aspect-ratio variant or a shorter cut"
+description: "Add an aspect ratio or a shorter cut of a demo video"
 argument-hint: "<ratio 9:16|1:1|16:9 and/or target length>"
-disable-model-invocation: true
 ---
 
 Act as demo-director: read `${CLAUDE_PLUGIN_ROOT}/agents/demo-director.md` and run the cut pipeline for: $ARGUMENTS
