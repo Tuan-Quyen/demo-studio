@@ -1,0 +1,24 @@
+{
+  "app": "com.example.invoices",
+  "activity": ".MainActivity",
+  "strings": [],
+  "preflight": {"first": {"text": "Invoices"}},
+  "start": [
+    {"id": "show-all", "do": "tap", "target": {"text": "All"}}
+  ],
+  "steps": [
+    {"id": "new-invoice", "scene": "s01", "do": "tap", "target": {"id": "new_invoice"}, "expect": {"text": "Customer"}},
+    {"id": "customer", "scene": "s01", "do": "tap", "target": {"cls": "EditText"}},
+    {"id": "type-customer", "scene": "s01", "do": "type", "text": "Demo Customer"},
+    {
+      "id": "save",
+      "scene": "s02",
+      "do": "tap",
+      "target": {"text": "Save draft"},
+      "expect": {"text": "Draft saved"},
+      "measure": {"banner": {"text": "Draft saved"}},
+      "hold_ms": 1000
+    },
+    {"id": "send", "scene": "s03", "do": "tap", "target": {"text": "Send invoice"}, "danger": "send"}
+  ]
+}

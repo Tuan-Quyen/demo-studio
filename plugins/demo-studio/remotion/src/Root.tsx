@@ -31,6 +31,7 @@ const empty: DemoProps = {
   ratio: '16x9',
   level: 'basic',
   layout: 'overlay',
+  band: {accent: '#FFC83D', from: '#0B1020', to: '#1B2540'},
   bg: '#0B1020',
   audio: null,
   scenes: [],

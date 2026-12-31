@@ -65,6 +65,15 @@ class RosterTests(unittest.TestCase):
         self.assertIn("19 agents", readme)
         self.assertIsNone(re.search(r"\b18 agents\b", readme))
 
+    def test_models_fixed_and_match_docs(self):
+        for stem in agent_stems():
+            text = open(os.path.join(PLUGIN, "agents", stem + ".md"), encoding="utf-8").read()
+            model = re.search(r"^model: (\w+)$", text, re.M).group(1)
+            self.assertIn(model, ("opus", "sonnet", "haiku"), stem)
+            for rel in ("skills/run-kits/SKILL.md", "../../README.md"):
+                doc = open(os.path.join(PLUGIN, rel), encoding="utf-8").read()
+                self.assertRegex(doc, r"(?m)^\| `%s` \|.*\| %s \|$" % (stem, model), rel)
+
     def test_versions_match(self):
         import json
         v1 = json.load(open(os.path.join(PLUGIN, ".claude-plugin", "plugin.json"), encoding="utf-8"))["version"]

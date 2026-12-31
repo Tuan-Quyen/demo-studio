@@ -1,36 +1,59 @@
 # Key-art styles catalogue
 
-Style keywords for marketing art. Loaded by `demo-director` (`## Picker` and `## Keyword taxonomy` only), `art-designer` (whole file) and `demo-qa` (hints, for Q10); see "Who loads what" in `../SKILL.md`. Key-art rules (Q1-Q10, P1-P5) always win over a style; a style changes the look only, never copy, privacy or size.
+Loaded by `demo-director` (`## Picker` and `## Keyword taxonomy` only), `art-designer` (whole file) and `demo-qa` (hints and core recipes, for Q10); see "Who loads what" in `../SKILL.md`.
+- Key-art rules (Q1-Q10, P1-P5) always win over a style. A style changes the look only, never copy, privacy or size.
+- English only: codes, keywords and `#art.style` stay English; the director translates meanings when presenting.
 
-v1 column: `yes` = pure SVG with system fonts; `approx` = SVG approximation (art-designer lists it in `approximated`); `no` rows are recognised when typed and never pickable. English only: the director translates meanings when presenting; codes, keywords and `#art.style` stay English.
+| v1 column | Meaning |
+|---|---|
+| `yes` | pure SVG with system fonts |
+| `approx` | SVG approximation; art-designer lists it in `approximated` |
+| `no` | recognised when typed, never pickable |
 
 ## Picker
 
 ### List format (director prints, in the user's language)
-- Intro: "Pick the look for your marketing images: reply R1-R3, or 1-3 codes from different groups (e.g. A14 + D1 + C1), or describe it, or paste a link, or say skip."
-- Top: at most 3 numbered combos from the recommendation rule, each code with its mark and a reason quoting the brief: `R1 A14 Dark UI [yes] + B5 robots [yes] + D1 dark mode [yes] - your brief targets developers of an AI agent tool.`
-- Then groups A-G in this order, one line per coded row: `code · keyword - meaning [yes]` or `[approx]` (the v1 column). Example: `A6 · glassmorphism - frosted see-through panels [approx]`.
-- Per group, one line for the `no` rows: `Not available yet: grunge [no → A12], punk / zine [no → A12], ...` (keyword, then the nearest coded row).
-- The director may print A-D first and offer "more: E, F, G"; every code stays valid. Plain text only, no images.
-- Visual companion: `scripts/style_picker.py` builds `.demo/artifact_design/key_design_picker.html` from this file (codes, groups, `→ id` per code, the recommended combos) and `../assets/style-picker.html` (preview tokens of `## Core recipes`; every hex there comes from the recipe row, enforced by `test_style_picker.py`). Previews are approximate; the text list stays the contract, the page only helps the user see the looks and builds the same answer line.
+```
+Pick the look for your marketing images: reply R1-R3, or 1-3 codes from different groups (e.g. A14 + D1 + C1), or describe it, or paste a link, or say skip.
+R1 A14 Dark UI [yes] + B5 robots [yes] + D1 dark mode [yes] - your brief targets developers of an AI agent tool.   # at most 3 combos (Recommendation rule), reason quotes the brief
+A6 · glassmorphism - frosted see-through panels [approx]                                                          # then groups A-G in order, one line per coded row, mark = v1 column
+Not available yet: grunge [no → A12], punk / zine [no → A12], ...                                                 # one line per group for its `no` rows, with the nearest coded row
+```
+- Plain text only, no images. The director may print A-D first and offer "more: E, F, G"; every code stays valid.
+- Visual companion: `scripts/style_picker.py` builds `.demo/artifact_design/key_design_picker.html` from this file and `../assets/style-picker.html` (every hex there comes from its `## Core recipes` row, enforced by `test_style_picker.py`).
+- Previews are approximate: the text list is the contract; the page only shows the looks and builds the same answer line.
 
 ### Answer grammar
-- `R1`-`R3`; or 1-3 codes or keywords (name or code, any case) joined by `+`, commas or spaces; or free text; or a link or image; or `skip` / "you choose".
-- Valid pick: 1-3 codes, at most one per group (this also settles pastel vs neon, dark vs light, serif vs mono, flat vs skeuomorphism, minimal vs maximal). A 4th code or two from one group is declined in one line, then re-asked.
-- Keywords named in the request run the same validation; valid means no question. Example: "swiss grid, mono type" = A8 + E6 (valid); "swiss minimal" = A8 + A1 (both group A, declined).
-- A `no` keyword is never accepted silently: say why v1 cannot do it and offer the nearest code.
-- An `approx` keyword is accepted; art-designer lists what it approximated.
-- A word not in the catalogue is free text, not an error.
+```
+R1 | R2 | R3
+1-3 codes or keywords, any case, joined by "+", commas or spaces
+free text  |  link or image  |  skip / "you choose"
+```
+- Valid pick: 1-3 codes, at most one per group. A 4th code or two from one group -> decline in one line, re-ask.
+- Keywords named in the request run the same validation; valid -> no question. "swiss grid, mono type" = A8 + E6 (valid); "swiss minimal" = A8 + A1 (both group A, declined).
+- `no` keyword -> never accept silently: say why v1 cannot do it and offer the nearest code.
+- `approx` keyword -> accept; art-designer lists what it approximated.
+- Word not in the catalogue -> free text, not an error.
 
 ### Free text and references (director maps, then confirms in the same exchange)
-- Map to the nearest codes plus at most 3 deltas (hex, type, shape). Echo as one line, then ask yes/no. No match: show the closest 3 codes and ask again.
-- Reference (URL or image): read only to describe palette, type feel and layout in words; nothing is copied into `art/` or the repo; no URL, brand name, logo or private text is stored.
+1. Map to the nearest codes plus at most 3 deltas (hex, type, shape).
+2. Echo as one line, then ask yes/no. No match -> show the closest 3 codes and ask again.
+
+Reference (URL or image): read it only to describe palette, type feel and layout in words. Copy nothing into `art/` or the repo; store no URL, brand name, logo or private text.
 
 ### Stored `source`
-- R-combo, `skip`, "you choose", auto mode: `recommended`. Typed codes or keywords: `catalogue`. Free text: `custom`. URL or image: `reference`. The `#art.style` shape is in `media-specs` `#art`.
+```
+R-combo, skip, "you choose", auto mode -> recommended
+typed codes or keywords                -> catalogue
+free text                              -> custom
+URL or image                           -> reference
+```
+The `#art.style` shape is in `media-specs` `#art`.
 
 ### Recommendation rule
-Signals come from `brief.md` or the source doc's first sections. If `#art.style` is already set, keep it and offer "change style". Otherwise offer at most 3 combos, first = R1, each with a reason quoting the signal; a combo has one code per group.
+- Signals come from `brief.md` or the source doc's first sections.
+- `#art.style` already set -> keep it and offer "change style".
+- Otherwise offer at most 3 combos, first = R1, each with a reason quoting the signal; a combo has one code per group.
 
 | Signal | Combos |
 |---|---|
@@ -44,8 +67,6 @@ Signals come from `brief.md` or the source doc's first sections. If `#art.style`
 | agent team with one character per role | B3 + C4; B4 + C4 + D15; A14 + B5 + D1 |
 | no signal | A14 + B5 + D1; A1 + C3; F4 + C3 |
 
-The no-signal R1 (A14 + B5 + D1) is the look the user approved on the v3 README art.
-
 ### Copy
 | Place | Text |
 |---|---|
@@ -58,16 +79,20 @@ The no-signal R1 (A14 + B5 + D1) is the look the user approved on the v3 README 
 
 ## Combination rule (1-3 codes → one recipe; art-designer)
 1. One code per group.
-2. Core = the first "→ id" found scanning the picked codes in group order A, B, C, D, E, F, G (in C, the first id named). No "→ id" in any pick: `dark-artifact`. Later picks never change the core; they modify it (steps 3-5).
-3. A picked B code that does not set the core adds its illustration motif to the core (e.g. B3 isometric cards and pill); its palette and type are dropped. Characters are chibi in every recipe (`characters.md`); a B code changes their treatment, never removes them.
-4. Each picked code overrides its own layer of the core: D palette, E font stack, F grid, G effect added; C sets tone only. Recompute text pairs (`color.md`); record fixes in `adjusted`, approximations in `approximated`.
-5. Hint codes inside Hints (e.g. A22 → G9, A19 → D6, A9 → E4) apply only when the user picked no code in that group; an explicit pick in that group wins.
-- Example 1: `A14 + B3`: core `dark-artifact` (A first); B3 adds the isometric cards, pill and dashed-box conventions in dark-artifact colours; characters stay chibi with the dark-artifact treatment; type stays sans.
-- Example 2: `A9 + E6 + D2`: core `swiss-editorial`; A9's hint E4 serif is dropped because E6 mono was picked; D2 light palette replaces the swiss palette.
-- Example 3: `B4 + C4 + D15`: core `flat-mascot` (B4); D15 replaces its palette with the isometric palette, cards and pill; C4 tone only. Same look as `B3 + C4`.
+2. Core = the first "→ id" found scanning the picked codes in group order A to G (in C, the first id named). None -> `dark-artifact`. Later picks modify the core, never change it.
+3. A picked B code that does not set the core adds only its illustration motif (e.g. B3 isometric cards and pill), not its palette or type. Characters stay chibi in every recipe (`characters.md`).
+4. Each picked code overrides its own layer of the core: D palette, E font stack, F grid, G effect added; C sets tone only.
+5. Hint codes inside Hints (e.g. A22 → G9, A19 → D6, A9 → E4) apply only when the user picked no code in that group.
+6. Recompute text pairs (`color.md`); record fixes in `adjusted`, approximations in `approximated`.
+
+| Pick | Core | Result |
+|---|---|---|
+| `A14 + B3` | `dark-artifact` (A first) | B3 adds isometric cards, pill and dashed-box conventions in dark-artifact colours; characters keep the dark-artifact treatment; type stays sans |
+| `A9 + E6 + D2` | `swiss-editorial` | E6 mono drops A9's hint E4 serif; D2 light palette replaces the swiss palette |
+| `B4 + C4 + D15` | `flat-mascot` (B4) | D15 replaces the palette with the isometric palette, cards and pill; C4 tone only. Same look as `B3 + C4` |
 
 ## Keyword taxonomy
-Src ids resolve in `## Sources`. `S0` is a repo file and is used only by A14 (the project's own approved style); every other row cites an external source.
+Src ids resolve in `## Sources`; `S0` is a repo file, used only by A14.
 
 ### A · Overall style / movement
 | Code | Keyword | Meaning | v1 | Hints | Src |
@@ -276,4 +301,5 @@ Contrast pairs computed with the `color.md` formula (python, 2026-11-24). Text p
 - S28 · Wikipedia, Blueprint · https://en.wikipedia.org/wiki/Blueprint · accessed 2026-11-24 · search summary
 - S29 · shadcn.io, Hero Two Columns · https://www.shadcn.io/blocks/hero-two-columns · accessed 2026-11-24 · search summary
 - Trend sources are mostly vendor blogs (opinion); hex values and recipes are project decisions.
-- Chibi characters in every style (`characters.md`; user decisions 2026-11-25: they replace isometric 30° blocks and apply to all recipes). The isometric recipe's surface, accent, borders, type sizes, pill and dashed-card rules, and D15, come from a user-approved README art set (B4 + C4 on the isometric palette, gate GA 2026-11-25); contrast pairs recomputed with the `color.md` formula on 2026-11-25.
+- Chibi characters in every style: user decisions 2026-11-25 (they replace isometric 30° blocks).
+- The isometric recipe's surface, accent, borders, type sizes, pill and dashed-card rules, and D15, come from a user-approved README art set (B4 + C4 on the isometric palette, gate GA 2026-11-25); contrast pairs recomputed with the `color.md` formula.

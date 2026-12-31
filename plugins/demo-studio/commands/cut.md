@@ -1,16 +1,16 @@
 ---
-description: "Add an aspect-ratio variant or a shorter cut"
+description: "Add an aspect ratio or a shorter cut of a demo video"
 argument-hint: "<ratio 9:16|1:1|16:9 and/or target length>"
-disable-model-invocation: true
 ---
 
 Act as demo-director: read `${CLAUDE_PLUGIN_ROOT}/agents/demo-director.md` and run the cut pipeline for: $ARGUMENTS
 
-Empty request → ask for ratio and/or length, then stop. No new recording. A new ratio is a `formats` change: the director records it in `demo.yaml` (user-approved) and runs `config.py diff`.
+Empty request → ask for ratio and/or length, then stop. No new recording.
 
-1. motion-designer updates `#motion` (safe areas, reframing); caption-writer updates `#captions` for the new layout.
-2. Shorter cut → agree which scenes to drop with the user first (needs `#timeline` change via sync-editor).
-3. render-engineer → new `final-*.mp4` + `#checks`; demo-qa.
-4. **G3: show the result, wait for approval.**
+1. New ratio → record `formats` in `demo.yaml` (user-approved), run `config.py diff`; art re-runs only for the new ratios.
+2. Shorter cut → agree with the user which scenes to drop, then sync-editor updates `#timeline`.
+3. motion-designer updates `#motion` (safe areas, reframing); caption-writer updates `#captions` when captions are on.
+4. render-engineer → new `final-*.mp4` + `#checks`; demo-qa.
+5. **G3: show the result, wait for approval.**
 
-Rules: slug, STATE.md, briefs and handoffs follow the director file and the `run-kits` skill. Tools just in time: right before a step, if `setup_tools.py --stage <name>` is not ready, the director briefs toolsmith `suggest` for that stage, asks the user, then toolsmith `install` (director file, **Tools, just in time**); install nothing for later stages. Never record, render or install without the gate or approval named above. Do not commit or push.
+Rules: the director file and `run-kits` apply (briefs, handoffs, tools just in time). No recording, render or install without its gate or approval. Do not commit or push.

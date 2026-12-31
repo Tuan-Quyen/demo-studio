@@ -1,6 +1,7 @@
 # demo.yaml - the properties of this demo video. You own this file: edit it any time.
-# demo-strategist creates it at G1, demo-director records your decisions in it
-# (motion level, voice, tools, install choices). Every other agent only reads it.
+# demo-strategist creates it at G1; demo-director records each decision when its stage asks you
+# (captions, voice, effects, music, installs). Every other agent only reads it.
+# null on a choice = not decided yet: you are asked when that stage starts, nothing is assumed.
 #
 # After an edit the director runs `config.py diff` and re-runs only what changed.
 # Check it yourself: python <plugin>/scripts/config.py --slug <slug> validate
@@ -22,8 +23,8 @@ length_s: null
 # localizer agent translates narration, captions and on-screen text into voice.language.
 language: null
 
-# Output aspect ratios. Allowed items: "16:9" | "9:16" | "1:1". Default: ["16:9"]
-formats: ["16:9"]
+# Output aspect ratios. Allowed items: "16:9" | "9:16" | "1:1". Default: null (asked: effects stage)
+formats: null
 
 voice:
   # engine: edge       free, needs internet (default)
@@ -32,14 +33,17 @@ voice:
   #                    voice cloning only with the speaker's written consent
   #         recorded   your own WAVs at .demo/<slug>/vo-src/sNN.wav, 48 kHz, ~0.3 s silence at
   #                    each end; no toolkit feature needed
-  engine: edge
+  #         none       no voice-over
+  # Default: null (asked: voice stage)
+  engine: null
   name: null         # voice name of the engine. Default: null (engine's default voice)
                      # voices depend on the language. edge Vietnamese, recommended first:
                      # vi-VN-NamMinhNeural (male, calm), vi-VN-HoaiMyNeural (female, warm)
   rate: "+0%"        # speaking rate, -30%..+30% (edge-tts rate; other engines map it to their speed).
                      # Prefer cutting words over speeding up. Default: "+0%"
   pitch: "+0Hz"      # pitch, -50Hz..+50Hz (edge only; ignored by other engines). Default: "+0Hz"
-  language: en       # narration language code, e.g. en, vi, de. Default: en
+  # language: en     # language of narration and captions, e.g. en, vi, de. Default: en
+                     # (left commented = not chosen: asked in the captions or voice stage)
   # Pronunciation lexicon: written term -> how the TTS should say it. Matched whole-word,
   # case-sensitive, longest match first; applied to TTS input only (captions keep the written
   # text). Quote terms: {"AI": "ay eye", "YouTube": "you tube"} or one `"term": spoken` per line.
@@ -47,19 +51,28 @@ voice:
   lexicon: {}
 
 motion:
-  level: null        # none | basic | cinematic (cinematic needs the Remotion engine). Default: null (director asks you once)
+  level: null        # none | basic | cinematic (cinematic needs the Remotion engine). Default: null (asked: effects stage)
                      # Render engine: Remotion (feature remotion, Node >= 18) unless remotion is in
                      # install.declined; then the ffmpeg fallback renders none/basic only.
 
 music:
-  style: null        # text such as "calm electronic", or null for voice only. Default: null
+  enabled: null      # true | false. Default: null (asked: music stage)
+  file: null         # your licensed track, a path inside the project; nothing is ever downloaded. Default: null
+  style: null        # text such as "calm electronic", a note on the mood. Default: null
   duck_db: -20       # music level under the voice, dB, -40..0. Default: -20
 
 captions:
-  burn_in: false     # true = captions burned into the picture, false = separate .vtt/.srt. Default: false
-  layout: overlay    # overlay = captions over the picture; band = picture scaled to the top, captions in a
-                     # bottom band. Per-cue position is #captions cue "pos". Default: overlay
+  enabled: null      # true | false (text on screen). Default: null (asked: captions stage)
+  # The form (burn_in, layout) and band colours are left commented = not chosen: asked in the captions stage.
+  # burn_in: false   # true = captions burned into the picture, false = separate .vtt/.srt. Default: false
+  # layout: overlay  # overlay = captions over the picture; band = picture scaled to the top, captions in a
+                     # bottom band (per-cue position: #captions cue "pos"); step_band = a band naming each
+                     # step (needs burn_in: true). Default: overlay
   max_chars: 42      # max characters per caption line, 10-80. Default: 42
+  # band:            # step_band colours, "#RRGGBB"
+  #   accent: "#FFC83D"  # Default: "#FFC83D"
+  #   from: "#0B1020"    # background gradient start. Default: "#0B1020"
+  #   to: "#1B2540"      # background gradient end. Default: "#1B2540"
 
 targets:
   lufs: -14          # integrated loudness, LUFS, -30..-5 (render check passes within +-1). Default: -14
@@ -68,8 +81,8 @@ targets:
   caption_offset_ms: 200   # max caption start offset from the voice, ms, 0-2000. Default: 200
 
 privacy:
-  blur: []           # extra things to always blur, e.g. ["customer email", "API token"]. Default: []
-  real_data: false   # true = the app shows real personal data (mark every element; demo-qa looks harder for unmarked leaks). Default: false
+  blur: []           # what to hide in the video, e.g. ["customer email"]. Default: [] = nothing is blurred
+  real_data: false   # true = the app shows real people's data: hide it all (slower). Default: false = test data
 
 install:
   approved: []       # toolkit features you approved, e.g. [remotion]. Default: []

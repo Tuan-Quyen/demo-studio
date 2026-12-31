@@ -17,8 +17,11 @@ export const safe = (p: DemoProps) =>
       ? {top: 0.08, bottom: 0.08, side: 0.08}
       : {top: 0.05, bottom: 0.08, side: 0.05};
 
-export const bandHeight = (p: DemoProps) =>
-  p.layout === 'band' ? Math.round(p.height * (p.ratio === '16x9' ? 1 / 6 : 0.22)) : 0;
+export const bandHeight = (p: DemoProps) => {
+  if (p.layout === 'overlay') return 0;
+  if (p.ratio !== '16x9') return Math.round(p.height * 0.22);
+  return p.layout === 'step_band' ? Math.round(168 * unit(p)) : Math.round(p.height / 6);
+};
 
 export type Picture = {x: number; y: number; w: number; h: number; mode: 'fit' | 'cover'};
 

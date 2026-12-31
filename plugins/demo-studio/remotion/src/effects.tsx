@@ -1,7 +1,7 @@
 import React from 'react';
 import {AbsoluteFill, Img, spring, staticFile} from 'remotion';
 import {fadeInOut, safe, bandHeight, unit} from './layout';
-import type {Cue, DemoProps, Effect, Point} from './types';
+import type {Cue, DemoProps, Effect, LineCue, Point} from './types';
 
 const FONT = "'Inter', 'Segoe UI', 'Helvetica Neue', Arial, sans-serif";
 const ACCENT = '#FFC83D';
@@ -118,6 +118,45 @@ export const Callout: React.FC<{
   );
 };
 
+// Dims the picture except the target and outlines it. `box` = the target on screen, padded; drawn over
+// the (already blurred) picture and clipped to the picture area `pic`, so it never reaches the band.
+export const Spotlight: React.FC<{
+  e: Effect;
+  t: number;
+  p: DemoProps;
+  pic: {x: number; y: number; w: number; h: number};
+  box: {x: number; y: number; w: number; h: number};
+}> = ({e, t, p, pic, box}) => {
+  const u = unit(p);
+  const dim = Math.min(1, Math.max(0, Number(e.params.dim ?? 0.55)));
+  return (
+    <div
+      style={{
+        position: 'absolute',
+        left: pic.x,
+        top: pic.y,
+        width: pic.w,
+        height: pic.h,
+        overflow: 'hidden',
+        pointerEvents: 'none',
+        opacity: fadeInOut(t, e.t_start, e.t_end, 300),
+      }}
+    >
+      <div
+        style={{
+          position: 'absolute',
+          left: box.x - pic.x,
+          top: box.y - pic.y,
+          width: box.w,
+          height: box.h,
+          borderRadius: Number(e.params.radius ?? 12) * u,
+          boxShadow: `0 0 0 ${4 * u}px ${p.band.accent}, 0 0 0 ${p.width + p.height}px rgba(0, 0, 0, ${dim})`,
+        }}
+      />
+    </div>
+  );
+};
+
 export const TitleCard: React.FC<{e: Effect; t: number; p: DemoProps}> = ({e, t, p}) => {
   const u = unit(p);
   const q = e.params;
@@ -157,7 +196,7 @@ export const TitleCard: React.FC<{e: Effect; t: number; p: DemoProps}> = ({e, t,
 };
 
 export const Captions: React.FC<{cues: Cue[]; t: number; p: DemoProps}> = ({cues, t, p}) => {
-  const cue = cues.find((c) => t >= c.start && t < c.end);
+  const cue = cues.find((c) => t >= c.start && t < c.end) as LineCue | undefined;
   if (!cue) return null;
   const u = unit(p);
   const s = safe(p);

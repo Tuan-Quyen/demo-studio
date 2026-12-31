@@ -234,7 +234,7 @@ class Stages(unittest.TestCase):
         return code, (json.loads(out) if out else None), err
 
     def test_map_is_consistent(self):
-        order = ["scout", "art", "voice", "scenes", "capture", "blur", "sync", "motion", "captions", "mix", "render", "qa", "package"]
+        order = ["scout", "scenes", "capture", "blur", "captions", "voice", "sync", "art", "motion", "mix", "render", "qa", "package"]
         self.assertEqual(list(setup_tools.STAGES), order)
         for n, st in setup_tools.STAGES.items():
             feats = list(st.get("needs", [])) + [o[0] for o in st.get("optional", [])]
@@ -282,9 +282,17 @@ class Stages(unittest.TestCase):
         self.assertEqual(rep["choices"][0]["chosen"], "ffmpeg")
         self.assertIn("blur", rep["suggested_features"])
 
-    def test_art_stage_after_scout_uses_render_choice(self):
-        names = list(setup_tools.STAGES)
-        self.assertEqual(names.index("art"), names.index("scout") + 1)
+    def test_stage_labels_follow_the_pipeline(self):
+        labels = list(dict.fromkeys(st["step"] for st in setup_tools.STAGES.values()))
+        self.assertEqual(labels, ["record", "captions", "voice", "timing", "effects", "music", "output"])
+
+    def test_no_voice_needs_no_tool(self):
+        for value in ("none", "null"):
+            _, rep, _ = self.stage("voice", "--choose", "voice=" + value)
+            self.assertEqual((rep["ready"], rep["suggested_features"], rep["choices"][0]["chosen"]),
+                             (True, [], "none"), value)
+
+    def test_art_stage_uses_render_choice(self):
         _, rep, _ = self.stage("art", "--choose", "render=remotion")
         self.assertEqual(rep["agents"], ["art-designer"])
         self.assertEqual(rep["choices"][0]["chosen"], "remotion")

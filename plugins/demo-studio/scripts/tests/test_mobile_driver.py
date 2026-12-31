@@ -107,11 +107,29 @@ class AndroidActions(unittest.TestCase):
         with self.assertRaises(md.StepError):
             d.launch("com.x; reboot")
 
+    def test_launch_resolves_the_launcher_activity(self):  # T3: monkey needs SYS_KEYS on some emulators
+        r = FakeRunner({"resolve-activity": "priority=0 isDefault=false\ncom.example.app/.Main$Alias\n"})
+        md.AndroidDriver(None, r).launch("com.example.app")
+        self.assertIn("am start -W -n 'com.example.app/.Main$Alias'", r.calls[-1][-1])
+        self.assertFalse(any("monkey" in " ".join(c) for c in r.calls))
+
+    def test_launch_falls_back_to_monkey(self):
+        r = FakeRunner({"resolve-activity": "No activity found\n"})
+        md.AndroidDriver(None, r).launch("com.example.app")
+        self.assertIn("monkey -p com.example.app", r.calls[-1][-1])
+
     def test_adb_failure_is_environment(self):
         d, _ = self.driver(rc=1)
         with self.assertRaises(md.EnvError) as cm:
             d.tap((1, 1))
         self.assertEqual(cm.exception.error_class, "environment")
+
+    def test_failed_type_does_not_echo_the_value(self):
+        d, _ = self.driver(rc=1)
+        with self.assertRaises(md.EnvError) as cm:
+            d.type("Sup3rSecret")
+        self.assertNotIn("Sup3rSecret", str(cm.exception))
+        self.assertIn("11 chars", str(cm.exception))
 
     def test_dump_error_retries_then_environment(self):
         r = FakeRunner({"uiautomator dump": "ERROR: could not get idle state."})

@@ -1,16 +1,17 @@
 ---
-description: "From an approved script to the rendered, QA-checked video"
+description: "Film and render a demo video from an approved storyboard"
 argument-hint: "[slug]"
-disable-model-invocation: true
 ---
 
 Act as demo-director: read `${CLAUDE_PLUGIN_ROOT}/agents/demo-director.md` and run the shoot pipeline for: $ARGUMENTS
 
-Needs G2 approved (`storyboard.md` + `narration.md`). Missing or unapproved → say so and point to `/demo-studio:script`; stop.
+Needs an approved storyboard (`storyboard.md` Approval; an older bare `G2: approved` line counts here, never as `G2 recording`). Missing or unapproved → say so, run `/demo-studio:script` first, then continue here once the storyboard is approved.
 
-1. voice-producer (stage `voice`) → `.vo.wav` + `#voice`; scene-automator (`scenes`) → scenes + dry-run PASS; capture-operator (`capture`) → raw clips + `#events`.
-2. privacy (`blur`) → `#blur` ∥ sync-editor (`sync`) → `#timeline`; then motion-designer (`motion`) → `#motion` ∥ caption-writer (`captions`) → `#captions` ∥ sound-mixer (`mix`) → `#mix`.
-3. render-engineer (`render`) → finals + `#checks` (failures go to the key owner); demo-qa (`qa`) → `qa.md`.
-4. **G3: show finals + verdict, wait for approval.** Then packager (`package`).
+Run stages 2-8 of `run-kits` §2, each asking its own choices when it starts:
+```
+RECORD confirmation → scene-automator → capture-operator (→ privacy when hiding is on) → G2 (recorded draft)
+  → captions → voice → sync-editor → effects + art approval → music
+  → motion-designer ∥ caption-writer ∥ sound-mixer → render-engineer → demo-qa → G3 → packager
+```
 
-Rules: slug, STATE.md, briefs and handoffs follow the director file and the `run-kits` skill. Tools just in time: right before a step, if `setup_tools.py --stage <name>` is not ready, the director briefs toolsmith `suggest` for that stage, asks the user, then toolsmith `install` (director file, **Tools, just in time**); install nothing for later stages. Never record, render or install without the gate or approval named above. Do not commit or push.
+Rules: the director file and `run-kits` apply (briefs, handoffs, tools just in time). No recording, render or install without its gate or approval. Do not commit or push.

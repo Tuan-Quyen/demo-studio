@@ -1,43 +1,82 @@
 ---
 name: platform-automation
-description: Load when writing, dry-running or recording scene scripts (scene-automator, capture-operator) or when checking `platform` from demo.yaml. Holds the shared mark() contract, VO-pause rule, dry-run rule, failure classes and recorder-adapter duties. Then load ONLY references/<platform>.md for the `platform` value in demo.yaml.
+description: "How to script, rehearse and record scenes on web, desktop, Android and iOS. Load when writing, dry-running or recording scenes, or mapping an app."
 ---
 
 # Platform automation (shared contract)
 
-Load exactly one reference, chosen by `platform` in `.demo/<slug>/demo.yaml` (`config.py --slug <slug> get platform`):
-`web` -> `references/web.md` · `desktop` -> `references/desktop.md` (Windows, macOS, Electron) · `android`/`ios` -> `references/mobile.md`.
-Path: `${CLAUDE_PLUGIN_ROOT}/skills/platform-automation/references/<file>`. Never load the other two.
+Load the one reference of your `platform` (`config.py --slug <slug> get platform`), never the other two:
+```
+${CLAUDE_PLUGIN_ROOT}/skills/platform-automation/
+web      -> references/web.md
+desktop  -> references/desktop.md                       # Windows, macOS, Electron
+ios      -> references/mobile.md
+android  -> references/mobile.md + references/flow.md   # records from flow.json by default
+```
 
-Split of ownership: **scene-automator** = what the app does (actions, selectors, pauses, `mark()`, dry-run). **capture-operator** = how it is filmed (recorder adapter, fps, resolution, viewport, DND, markers -> `#events`, retries). The scene script never starts or stops recording.
+| owner | job |
+|---|---|
+| **scene-automator** | what the app does: actions, selectors, short pauses, `mark()`, dry-run |
+| **capture-operator** | how it is filmed: recorder adapter, fps, resolution, viewport, DND, markers -> `#events`, retries |
+
+The scene script never starts or stops recording.
 
 ## Scene script shape
-`.demo/<slug>/scenes.<platform>.<py|js>` exports `SCENES` (`{sid: fn}`, one function per scene id `s01`, `s02`, ...) and optionally `prepare(sid, target)`. Each scene function receives a `ctx` built by the adapter (live recorder or dry-run) and uses only `ctx`:
-`ctx.target` (page / driver / window), `ctx.vo_ms`, `ctx.mark(type, bbox, label)`, `ctx.hold_until(ms)`, `ctx.sensitive(bbox, label)`, `ctx.sensitive_end(label)`.
-
-**`prepare(sid, target)`** (optional, scene-automator writes it): reaches the scene's start state (navigate, log in, scroll, open a panel) **before** `ctx.start()`. Adapter sequence, identical in the live recorder and the dry-run: create target -> `prepare(sid, target)` -> record the start state (web: scrollX/Y) -> `ctx.start()` -> `SCENES[sid](ctx)` -> `ctx.end()`. Rules: no navigation or reload after `prepare` (it would undo the state); the adapter asserts the start state is unchanged at `ctx.start()` (else `step` failure); the scene function must not move the view before its first intended action (e.g. no `scroll_into_view_if_needed` on a sticky/fixed header element, see the web reference). Without `prepare` the scene starts from the fresh target.
-Print nothing else to stdout (logs go to stderr): the collector parses every stdout line that starts with `{`.
+`.demo/<slug>/scenes.<platform>.<py|js>` exports:
+```
+SCENES = {sid: fn}      # one function per scene id s01, s02, ...
+prepare(sid, target)    # optional: reach the start state (navigate, log in, scroll, open a panel)
+```
+A scene function gets `ctx` from the adapter (live recorder or dry-run) and uses only:
+```
+ctx.target                        # page / driver / window
+ctx.mark(type, bbox, label)
+ctx.pause(ms)   ctx.hold_until(ms)
+ctx.sensitive(bbox, label)   ctx.sensitive_end(label)
+ctx.danger(id, kind)              # right before a consequential input
+```
+Adapter sequence, identical in the live recorder and the dry-run:
+```
+create target -> prepare(sid, target) -> record the start state (web: scrollX/Y)
+  -> ctx.start() -> SCENES[sid](ctx) -> ctx.end()
+```
+- scene-automator writes `prepare`; without it the scene starts from the fresh target. Never navigate or reload after it.
+- The adapter asserts at `ctx.start()` that the start state is unchanged, else `step` failure.
+- The scene never moves the view before its first intended action (e.g. no `scroll_into_view_if_needed` on a sticky/fixed header element, see the web reference).
+- Print nothing else to stdout: the collector parses every stdout line that starts with `{`. Logs go to stderr.
 
 ## mark() spec
 One JSON object per line on stdout:
 ```
-{"t":<int ms since scene start>,"scene":"s03","type":"click|tap|key|sensitive|scene_start|scene_end","bbox":[x,y,w,h],"label":"..."}
+{"t":<int ms since scene start>,"scene":"s03","type":"click|tap|key|sensitive|measure|scene_start|scene_end","bbox":[x,y,w,h],"label":"..."}
 ```
-- `t`: ms since `scene_start` (which is `t:0`), **not** since the clip start. `scene_start` is emitted by the adapter at `ctx.start()`, after `prepare`; `scene_end` after the last action and the VO hold. Clip time = `t + clips[sid].offset_ms`.
-- `bbox`: integer pixels in the **recorded frame** (top-left origin, `#events.bbox_space`), `[x,y,w,h]`. The script passes bbox in app units (CSS px / window px / device units); `ctx` converts with `scale` and `origin` set by the adapter (`(v - origin) * scale`). `null` for `scene_start`, `scene_end` and `key` without a focused element.
-- `click`/`tap`: bbox of the target element, marked at the instant of the input. Click point = bbox center.
-- `key`: typed text or shortcut; `label` = what was typed, **never** the value of a sensitive field.
-- `sensitive`: bbox of an element showing real private data (email, name, amount, token), marked when it becomes visible. Re-mark after every scroll/navigation/resize that moves it. `bbox:null` with the same `label` = region gone (otherwise the region lasts to `scene_end`).
-- `label`: short human text ("Create invoice button"), no secrets.
+| field / type | rule |
+|---|---|
+| `t` | ms since `scene_start` (`t:0`), **not** since the clip start. Clip time = `t + clips[sid].offset_ms` |
+| `bbox` | integer pixels `[x,y,w,h]` in the **recorded frame** (top-left origin, `#events.bbox_space`) |
+| `label` | short human text ("Create invoice button"; `flow_run.py` uses the step id), no secrets |
+| `scene_start` | emitted by the adapter at `ctx.start()`, after `prepare`; `bbox` `null` |
+| `scene_end` | after the last action and its pause; `bbox` `null` |
+| `click` / `tap` | bbox of the target element, marked at the instant of the input. Click point = bbox center |
+| `key` | typed text or shortcut; `label` = what was typed, **never** the value of a sensitive field; `bbox` `null` without a focused element |
+| `sensitive` | only for what the brief says to hide (hiding is opt-in): bbox of the element, marked when it becomes visible. Re-mark after every scroll/navigation/resize that moves it. `bbox:null` with the same `label` = region gone (else it lasts to `scene_end`) |
+| `measure` | bbox of an element a later spotlight or callout may point at; `label` = its name (`flow.json` `measure`) |
 
-Reference core (scene-automator copies it verbatim to `.demo/<slug>/demo_ctx.py`, the one file it may write besides the scenes; JS twin in `references/desktop.md`):
+The script passes bbox in app units (CSS px / window px / device units); `ctx` converts: `(v - origin) * scale`, both set by the adapter.
+
+Reference core: scene-automator copies it verbatim to `.demo/<slug>/demo_ctx.py`, the one file it may write besides the scenes. JS twin: `references/desktop.md`.
 ```python
-import json, sys, time
-TAIL_MS = 400                         # keep scene alive after VO ends
+import json, pathlib, sys, time
+PAUSE_MS = 600                        # short still moment the editor can stretch or cut
+PERFORMED = pathlib.Path(__file__).with_name("run") / "performed.json"
+class Rehearsed(Exception): pass      # dry-run: the scene ends before a consequential step
+class NotApproved(Exception): error_class = "step"
 class Ctx:
-    def __init__(self, scene, target, vo_ms, scale=1.0, origin=(0, 0), dry=False):
+    def __init__(self, scene, target, vo_ms=0, scale=1.0, origin=(0, 0), dry=False,
+                 approved=(), rehearse=(), repeat=()):        # ids from the brief; vo_ms: old scripts only
         self.scene, self.target, self.vo_ms = scene, target, vo_ms
         self.scale, self.origin, self.dry = scale, origin, dry
+        self.approved, self.rehearse, self.repeat = approved, rehearse, repeat
         self._t0, self._virt = time.monotonic(), 0
     def now(self):                    # ms since scene start (virtual clock in dry-run)
         return max(int((time.monotonic() - self._t0) * 1000), self._virt)
@@ -49,42 +88,106 @@ class Ctx:
     def mark(self, type, bbox=None, label=""):
         print(json.dumps({"t": self.now(), "scene": self.scene, "type": type,
                           "bbox": self._bbox(bbox), "label": label}), flush=True)
+    def danger(self, id, kind):       # right BEFORE the input of a send/pay/delete/post
+        if kind == "none": return
+        if self.dry and id not in self.rehearse: raise Rehearsed(id)
+        if not self.dry and id not in self.approved: raise NotApproved(f"{id} ({kind}) is not approved")
+        try:
+            done = json.loads(PERFORMED.read_text())["performed"] if PERFORMED.exists() else []
+            assert isinstance(done, list) and all(isinstance(x, dict) and isinstance(x.get("id"), str) for x in done)
+        except (ValueError, KeyError, TypeError, AssertionError):
+            raise NotApproved(f"{PERFORMED} is unreadable: ask the user what was already performed")
+        if id not in self.repeat and any(x["id"] == id for x in done):
+            raise NotApproved(f"{id} was already performed; repeating needs a new approval")
+        PERFORMED.parent.mkdir(exist_ok=True)         # written first: a failing input may still land
+        at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        part = PERFORMED.with_suffix(".part")          # temp + replace: never half a file
+        part.write_text(json.dumps({"performed": done + [{"id": id, "danger": kind, "at": at}]}))
+        part.replace(PERFORMED)
     def sensitive(self, bbox, label): self.mark("sensitive", bbox, label)
     def sensitive_end(self, label):   self.mark("sensitive", None, label)
     def hold_until(self, ms):         # the ONLY way to wait; never bare sleep()
         if self.dry: self._virt = max(self._virt, ms); return
         left = ms - self.now()
         if left > 0: time.sleep(left / 1000)
+    def pause(self, ms=PAUSE_MS): self.hold_until(self.now() + ms)
     def start(self): self._t0 = time.monotonic(); self.mark("scene_start")
     def end(self):
-        self.hold_until(self.vo_ms + TAIL_MS); self.mark("scene_end")
+        if self.vo_ms: self.hold_until(self.vo_ms + 400)
+        else: self.pause()
+        self.mark("scene_end")
 ```
 
-## VO-pause rule
-VO is produced first. Read `python ${CLAUDE_PLUGIN_ROOT}/scripts/project.py --slug <slug> get voice` and take the scene's duration (use the field `get voice` shows; convert to ms) as `vo_ms`.
-- Scene length = `vo_ms + hold_ms`; `hold_ms` = the storyboard scene's reading hold (default 400, 1000-2000 only where the storyboard asks), placed after the last action; accept up to `hold_ms + 500` extra. Pad with `ctx.hold_until(...)`, not fixed sleeps. Never the old fixed `vo_ms + 1500`.
-- No input in the first 500 ms (narration leads the action); place actions at the beats the storyboard gives, spread over the VO.
-- If the real actions cannot fit in `vo_ms`, do not speed up: return `needs-input` to the director (scriptwriter/storyboarder shorten or lengthen) with the measured action time.
+## Natural-pace rule
+The recording comes first; voice, captions, effects and music never change it. No scene reads `#voice`: sync-editor fits the clip later with `#timeline` segments.
+1. Start each scene with one `ctx.pause()` before the first input.
+2. After each action wait until the screen is ready, then `ctx.pause()` (600 ms still).
+3. Use a longer `ctx.pause(ms)` only where the storyboard asks for a reading hold, never for narration.
+4. Wait only with `ctx.pause` / `ctx.hold_until`, never a bare sleep.
+
+## Real actions
+Scenes act for real, in the dry-run too.
+- Perform actions only once the director's brief says recording is confirmed (the user saw the shot list, the account and data, and the consequential steps).
+- A consequential step (send, pay, delete, post) happens once:
+
+| run | consequential steps |
+|---|---|
+| **Dry-run = rehearsal** | stops before the first one; it and everything after it is first performed while recording. Performed in a rehearsal only if the brief says the user agreed to a repeat (e.g. sandbox data) |
+| **Recording** | performs only the ids the brief lists as approved |
+
+- Performed ids are kept in `run/performed.json`; doing one again needs a new approval (`--repeat` / `repeat`).
+- `flow_run.py` enforces this from `danger`. Scene scripts call it themselves, never in `prepare`:
+```python
+ctx.danger("send-invoice", "send")    # id = stable name the director lists; kind = send|pay|delete|post
+ctx.target.tap(el)                    # the input, right after
+```
+- Something the brief does not cover (account, sample data, device, an unexpected dialog) -> `needs-input`, so the director asks right then.
 
 ## Dry-run rule (scene-automator, before every handoff)
-Run every scene through the dry-run adapter: same `ctx`, **no recorder**, virtual clock (pauses are skipped), and the **same prepare -> start sequence** as the live adapter (including the start-state assertion). Actions still really execute, so use the test/seed account and make each scene re-runnable (a reset step at the start). PASS =
-1. exit 0 for every scene, 2. each scene emitted `scene_start` ... `scene_end` with non-decreasing `t`, 3. every `sensitive` element from app-map.md is marked in its scenes, 4. every bbox is inside the frame and not empty, 5. the start state is unchanged at `ctx.start()` and (web) an in-viewport click target did not scroll the page before its click. Handoff `facts:` = scenes passed / total, markers count. Only then hand to capture-operator.
+**`flow.json` (Android):** one `flow_run.py ... run` without `--record` passes in real time, to the end or to its `REHEARSED up to` line (`references/flow.md`).
+
+**`scenes.<platform>.*`:** run every scene through the dry-run adapter:
+1. Use the same `ctx` and the **same prepare -> start sequence** as the live adapter (including the start-state assertion), **no recorder**, virtual clock (pauses are skipped).
+2. Use the test/seed account; make each scene re-runnable (a reset step at the start).
+3. On `Rehearsed` the adapter logs `REHEARSED <sid> up to <id>` to stderr, ends the scene and goes on.
+4. A later scene that cannot reach its start state without that step is not rehearsed either.
+5. List every step and scene not rehearsed.
+
+PASS (up to the rehearsal stop) =
+1. exit 0 for every rehearsed scene;
+2. each scene emitted `scene_start` ... `scene_end` with non-decreasing `t`;
+3. everything the brief says to hide is marked `sensitive` in its scenes (nothing named = no `sensitive` marks);
+4. every bbox is inside the frame and not empty;
+5. the start state is unchanged at `ctx.start()` and (web) an in-viewport click target did not scroll the page before its click.
+
+Handoff `facts:` = scenes passed / total, markers count. Only then hand to capture-operator.
 
 ## Failure classes
-Runner exit code + one JSON line on stderr `{"error_class":"step|environment","scene":"s03","detail":"...","screenshot":"logs/s03-fail.png"}`.
+Runner exit code + one JSON line on stderr:
+```
+{"error_class":"step|environment","scene":"s03","detail":"...","screenshot":"logs/s03-fail.png"}
+```
 | class | examples | exit | owner / action |
 |---|---|---|---|
-| step | selector not found, wrong element, UI changed, assertion failed, unexpected dialog | 10 | scene-automator fixes. capture-operator returns `blocked` with log + screenshot, never edits the script. |
-| environment | timeout while launching, device/emulator offline, Appium/adb dropped, network blip, recorder failed to start, 0-byte clip | 20 | capture-operator retries the scene, **max 2** times, then `blocked`. |
-Same step failure at the same selector twice = report to the director, do not loop. Unsure which class: treat as step and attach evidence.
+| step | selector not found, wrong element, UI changed, assertion failed, unexpected dialog | 10 | scene-automator fixes. capture-operator returns `blocked` with log + screenshot, never edits the script |
+| environment | timeout while launching, device/emulator offline, Appium/adb dropped, network blip, recorder failed to start, 0-byte clip | 20 | capture-operator retries the scene, **max 2** times, then `blocked` |
+
+- Same step failure at the same selector twice: report to the director, do not loop.
+- Unsure which class: treat as step and attach evidence.
 
 ## Recorder adapter (capture-operator owns)
-Per platform it must: set a fixed size/viewport and the native fps of the recorder (record at the largest native size the platform gives; the render scales; never claim a resolution or fps `ffprobe` does not show, see `media-specs` Encode); enable DND / hide notifications where the OS allows (else ask the user); create the target, run `prepare` if exported, then start recording / wait until frames flow as the platform needs, assert the start state, `ctx.start()`; run the scene script unmodified; stop and finalize the file; save `media/sNN.raw.<ext>` (web: webm); `ffprobe` the clip (w, h, fps, duration); check it is non-empty, not black and **not padded** (mandatory full-frame check in capture-operator: grey padding colour and size > viewport), and that it stops right after `ctx.end()` (no held tail); collect stdout markers into `project.json#events`:
-```json
-{"schema":1,"platform":"web",
- "bbox_space":{"unit":"px","frame":[1280,720],"scale":1.0,"origin":[0,0]},
- "clips":{"s01":{"file":"media/s01.raw.webm","w":1280,"h":720,"fps":25,"scale":1.0,"offset_ms":120,"duration_ms":9800}},
- "markers":[ {"t":0,"scene":"s01","type":"scene_start","bbox":null,"label":""} ],
- "retries":{"s03":1}}
+1. Set a fixed size/viewport and the recorder's native fps, at the largest native size the platform gives; the render scales (`media-specs` Encode).
+2. Enable DND / hide notifications where the OS allows, else ask the user.
+3. Create the target, run `prepare` if exported.
+4. Start recording / wait until frames flow, as the platform needs.
+5. Assert the start state, `ctx.start()`, run the scene script unmodified.
+6. Stop right after `ctx.end()` (no held tail) and finalize the file as `media/sNN.raw.<ext>` (web: webm).
+7. `ffprobe` the clip (w, h, fps, duration); never claim a resolution or fps it does not show.
+8. Check the clip is non-empty, not black and **not padded** (mandatory full-frame check in capture-operator: grey padding colour and size > viewport).
+9. Collect the stdout markers into `project.json#events` (shape: `media-specs` `#events`):
 ```
-`bbox_space` = the space of every marker bbox (`frame` = recorded size, `scale`/`origin` as passed to `Ctx`). `t` = ms since `scene_start`. `clips[sid].offset_ms` = clip time of `scene_start` (measured wall-clock from the clip's first frame to `ctx.start()`; includes `prepare` when it runs on the recorded target). Write with `python ${CLAUDE_PLUGIN_ROOT}/scripts/project.py --slug <slug> set events --as capture-operator --file <json>`. Missing tool -> handoff `needs-input` with `setup_tools.py --plan` output; never install.
+python ${CLAUDE_PLUGIN_ROOT}/scripts/project.py --slug <slug> set events --as capture-operator --file <json>
+```
+- `bbox_space`: `frame` = recorded size, `scale`/`origin` as passed to `Ctx`.
+- `clips[sid].offset_ms`: clip time of `scene_start`, measured wall-clock from the clip's first frame to `ctx.start()` (includes `prepare` when it runs on the recorded target).
+- Missing tool -> handoff `needs-input` with `setup_tools.py --plan` output; never install.

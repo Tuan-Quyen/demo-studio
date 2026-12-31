@@ -9,6 +9,9 @@ Usage:
     diff [--json]        compare with the last applied snapshot; print changed fields
                          and the project.json keys + agents to re-run
     apply                validate, then write the snapshot (.demo.applied.json)
+    pending [--stage content|record|captions|voice|effects|music|output] [--json]
+                         read-only: the undecided fields of a stage (all stages without --stage),
+                         with options, recommended default and hint. The one list of WHAT is asked.
     apply-lexicon [--text T | --file P | stdin] [--json]
                          print TTS input with voice.lexicon applied (whole-word, case-sensitive,
                          longest first, single pass); --json = {text, applied:[{term,spoken,count}]}
@@ -19,34 +22,42 @@ Exit codes:
   0  ok
   2  usage / validation / parse error (message names the line when known)
 
+Decisions (null = not decided yet, ask at its stage): voice.engine, captions.enabled, music.enabled,
+motion.level, formats. A file without them still validates; captions.enabled counts as true when
+burn_in is true, music.enabled when music.style or music.file is set.
+
 diff mapping (field -> pre agents; first project.json keys; downstream follows project.py deps):
-  platform                 pre app-scout, storyboarder, scriptwriter (G2); ALL keys (full re-record)
-  length_s                 pre storyboarder (G2); timeline + downstream (motion, captions, mix, checks, delivery);
-                           NOT voice/events; needs_user. scriptwriter only if the new word budget is
-                           below the current narration word count; voice only if narration changes
+  A decision going null -> value invalidates nothing (nothing was made without it), and so does
+  value -> null. "text" in gates = the user confirms the new text (not G2). Events (re-record) only
+  re-run for platform.
+  platform                 pre app-scout, storyboarder, scriptwriter (G2: new recording); ALL keys (full re-record)
+  length_s                 pre storyboarder; timeline + downstream; needs_user. No re-record
   formats                  art, motion, captions (+ privacy, checks, delivery); art-designer redoes only the
                            changed ratios (result "art_formats": {added, removed})
-  language                 source language (null = voice.language). pre scriptwriter, localizer (G2);
-                           art + voice + downstream; needs_user. No-op if the effective source language
-                           (language or voice.language) is unchanged
+  language                 source language (null = voice.language). pre scriptwriter, localizer (text);
+                           art + voice (captions when voice.engine is none) + downstream; needs_user.
+                           No-op if the effective source language (language or voice.language) is unchanged
   voice.language           pre localizer if language is set and differs from the new voice.language,
-                           else scriptwriter (G2); art + voice + downstream; needs_user
-  voice.lexicon.<term>     voice + downstream; no pre, no G2; diff lists terms added/changed/removed
-  voice.engine / .name     voice + downstream (the only non-language fields that re-run voice)
+                           else scriptwriter (text); as `language`
+  voice.engine             to an engine: voice + downstream; pre scriptwriter (text) if narration.md is
+                           missing. To none: timeline + downstream (voice is no longer used)
+  voice.name/rate/pitch    voice + downstream (nothing when voice.engine is none)
+  voice.lexicon.<term>     same, no confirmation; diff lists terms added/changed/removed
+  captions.enabled         on: captions; off: checks. Without voice also timeline (text drives timing).
+                           pre scriptwriter (text) when the text is missing
+  captions.layout          captions; step_band needs a `Band copy` table in narration.md, else pre
+                           scriptwriter (text). Without voice, to/from step_band also timeline
+  captions.burn_in, .band  checks only (+ delivery): drawn by the render
+  captions.max_chars       captions (+ checks, delivery)
   motion.*                 motion (+ checks, delivery)
-  music.*                  mix (+ checks, delivery)
-  captions.burn_in         checks only (+ delivery): burn-in happens in the render
-  captions.*               captions (+ checks, delivery); layout: overlay | band (picture scaled to
-                           the top, captions in a bottom band)
+  music.*                  mix (+ checks, delivery); music off with no voice: checks only
   targets.lufs/true_peak   mix (+ checks, delivery)
   targets.max_drift_ms     timeline (+ motion, captions, mix, checks, delivery)
   targets.caption_offset_ms captions (+ checks, delivery)
   privacy.*                blur (+ checks, delivery)
   install.*                nothing, except "remotion" entering or leaving install.declined: that switches
                            the render engine (Remotion <-> ffmpeg fallback) -> motion (+ checks, delivery)
-  Art re-runs only from formats, the localization rule (language, voice.language) and platform; length_s,
-  voice.engine/name/lexicon, captions.*, music.*, motion.*, targets.* and privacy.* never re-run art.
-  Only platform re-runs events; only voice.* (and platform) re-run voice.
+  Art re-runs only from formats, the localization rule (language, voice.language) and platform.
 
 Parser: one built-in strict parser (stdlib only, so validation never depends on what is installed) for a documented subset:
 block maps (spaces only; keys may be "quoted"), flow maps {"term": "text"} (quoted keys only),
@@ -89,6 +100,12 @@ def leaf(kind, default, **kw):
 
 
 FORMATS = ["16:9", "9:16", "1:1"]
+TTS_ENGINES = ["edge", "kokoro", "elevenlabs"]
+ENGINES = TTS_ENGINES + ["recorded", "none"]
+LAYOUTS = ["overlay", "band", "step_band"]
+# null = the user has not decided yet: asked when its stage starts, never assumed.
+DECISIONS = ("voice.engine", "captions.enabled", "music.enabled", "motion.level", "formats")
+HEX_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
 LANG_RE = re.compile(r"^[A-Za-z]{2,3}([-_][A-Za-z0-9]{2,8})*$")
 FEATURE_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 
@@ -97,9 +114,9 @@ SCHEMA = {
     "platform": leaf("enum", None, enum=["web", "desktop", "android", "ios"], nullable=True),
     "length_s": leaf("int", None, min=5, max=600, nullable=True),
     "language": leaf("str", None, nullable=True, pattern=LANG_RE),
-    "formats": leaf("list", ["16:9"], enum=FORMATS, min_items=1, unique=True),
+    "formats": leaf("list", None, enum=FORMATS, min_items=1, unique=True, nullable=True),
     "voice": {
-        "engine": leaf("enum", "edge", enum=["edge", "kokoro", "elevenlabs", "recorded"]),
+        "engine": leaf("enum", None, enum=ENGINES, nullable=True),
         "name": leaf("str", None, nullable=True),
         "rate": leaf("str", "+0%", pattern=re.compile(r"^[+-]\d{1,2}%$"), range=(-30, 30),
                      hint="+0%, -10%, +15%"),
@@ -112,13 +129,21 @@ SCHEMA = {
         "level": leaf("enum", None, enum=["none", "basic", "cinematic"], nullable=True),
     },
     "music": {
+        "enabled": leaf("bool", None, nullable=True),
+        "file": leaf("str", None, nullable=True),
         "style": leaf("str", None, nullable=True),
         "duck_db": leaf("num", -20, min=-40, max=0),
     },
     "captions": {
+        "enabled": leaf("bool", None, nullable=True),
         "burn_in": leaf("bool", False),
-        "layout": leaf("enum", "overlay", enum=["overlay", "band"]),
+        "layout": leaf("enum", "overlay", enum=LAYOUTS),
         "max_chars": leaf("int", 42, min=10, max=80),
+        "band": {
+            "accent": leaf("str", "#FFC83D", pattern=HEX_RE, hint='"#FFC83D"'),
+            "from": leaf("str", "#0B1020", pattern=HEX_RE, hint='"#0B1020"'),
+            "to": leaf("str", "#1B2540", pattern=HEX_RE, hint='"#1B2540"'),
+        },
     },
     "targets": {
         "lufs": leaf("num", -14, min=-30, max=-5),
@@ -257,7 +282,53 @@ def cross_check(cfg):
     both = set(cfg["install"]["approved"]) & set(cfg["install"]["declined"])
     if both:
         errs.append("install: %s in both approved and declined" % ", ".join(sorted(both)))
+    if cfg["captions"]["layout"] == "step_band" and not cfg["captions"]["burn_in"]:
+        errs.append("captions.layout: step_band is drawn into the picture, set captions.burn_in: true")
+    f = cfg["music"]["file"]
+    if f is not None and (re.match(r"^([/\\~]|[A-Za-z]:)", f) or "://" in f
+                          or ".." in re.split(r"[/\\]", f)):
+        errs.append("music.file: must be a path inside the project (no URL, no '..', not absolute)")
     return errs
+
+
+EDGE_VOICE = re.compile(r"^[a-z]{2,3}(-[A-Za-z]+)+Neural$")
+KOKORO_VOICE = re.compile(r"^[a-z]{2}_[a-z]+$")
+BAND_916 = ("9:16 with step_band: the band's text sits in the bottom ~20% that TikTok/Reels/Shorts cover "
+            "with their buttons; fine only for players without that overlay, else use overlay captions "
+            "or drop 9:16")
+
+
+def warnings(cfg):
+    """Allowed but worth telling the user."""
+    cap, voice = cfg["captions"], cfg["voice"]
+    out = []
+    step_band = cap["enabled"] is not False and cap["layout"] == "step_band"
+    if step_band and "9:16" in (cfg["formats"] or []):
+        out.append(BAND_916)
+    if step_band and render_engine(cfg) == "ffmpeg":
+        out.append("step_band needs Remotion, which is declined: choose another captions.layout")
+    if not voice_fits(voice["engine"], voice["name"]):
+        out.append("voice.name %s is not a %s voice: choose again (voice stage)"
+                   % (voice["name"], voice["engine"]))
+    return out
+
+
+def voice_fits(engine, name):
+    """False when the name is obviously another engine's (edge vi-VN-XNeural, kokoro af_heart)."""
+    if name is None or engine not in TTS_ENGINES:
+        return True
+    edge, kokoro = EDGE_VOICE.match(name), KOKORO_VOICE.match(name)
+    return bool(edge) if engine == "edge" else bool(kokoro) if engine == "kokoro" else not (edge or kokoro)
+
+
+def infer_decisions(cfg):
+    """Older files have no `enabled` field: a setting that only makes sense when on counts as yes."""
+    cap, mus = cfg.get("captions"), cfg.get("music")
+    if cap is not None and cap.get("enabled") is None and cap.get("burn_in"):
+        cap["enabled"] = True
+    if mus is not None and mus.get("enabled") is None and (mus.get("style") or mus.get("file")):
+        mus["enabled"] = True
+    return cfg
 
 
 def merge(base, over):
@@ -558,8 +629,7 @@ def snapshot_path(path):
     return os.path.join(os.path.dirname(path), SNAPSHOT_NAME)
 
 
-def load_config(path):
-    """Parse + validate demo.yaml; return the effective config (defaults applied)."""
+def read_raw(path):
     try:
         with open(path, "r", encoding="utf-8-sig") as f:
             text = f.read()
@@ -567,14 +637,19 @@ def load_config(path):
         raise CliError(2, "config file not found: %s (run init)" % path)
     except (OSError, UnicodeDecodeError) as e:
         raise CliError(2, "cannot read %s: %s" % (path, e))
-    raw = load_text(text)
+    return load_text(text)
+
+
+def load_config(path):
+    """Parse + validate demo.yaml; return the effective config (defaults applied)."""
+    raw = read_raw(path)
     errs = validate_tree(raw)
     if not errs:
         cfg = merge(defaults(), raw)
         errs = cross_check(cfg)
     if errs:
         raise CliError(2, "%s is invalid:\n  - %s" % (path, "\n  - ".join(errs)))
-    return cfg
+    return infer_decisions(cfg)
 
 
 def atomic_write_json(path, data):
@@ -604,7 +679,7 @@ def read_snapshot(path):
         cfg = data["config"]
         if not isinstance(cfg, dict):
             raise ValueError("config is not an object")
-        return cfg
+        return infer_decisions(merge(defaults(), cfg))  # older snapshots lack newer fields
     except (OSError, ValueError, KeyError) as e:
         raise CliError(2, "snapshot %s is unreadable (%s); delete it to start over" % (sp, e))
 
@@ -616,24 +691,30 @@ def read_snapshot(path):
 #   all:   whole re-record (every key)
 FIELD_MAP = [
     ("platform", {"pre": ["app-scout", "storyboarder", "scriptwriter"], "gates": ["G2"], "all": True,
-                  "note": "platform changed: whole re-record from app-scout"}),
-    ("length_s", {"pre": ["storyboarder"], "gates": ["G2"], "keys": ["timeline"],
-                  "needs_user": True,
-                  "note": "length changed: storyboarder re-plans scene timing (reopens G2); "
+                  "note": "platform changed: whole re-record from app-scout; text is rewritten "
+                          "after the new recording"}),
+    ("length_s", {"pre": ["storyboarder"], "keys": ["timeline"], "needs_user": True,
+                  "note": "length changed: storyboarder re-plans scene timing, sync-editor retimes "
+                          "the footage (no re-record; a scene that must be added is recorded alone); "
                           "scriptwriter re-runs only if the new word budget is below the current "
                           "narration word count; voice re-runs only if narration changes"}),
     ("formats", {"keys": ["art", "motion", "captions"],
                  "note": "formats changed: art-designer redoes only the changed ratios (art_formats)"}),
     ("language", {"dynamic": "localization"}),
     ("voice.language", {"dynamic": "localization"}),
-    ("voice.lexicon.*", {"keys": ["voice"],
+    ("voice.engine", {"dynamic": "voice"}),
+    ("voice.lexicon.*", {"dynamic": "voice_setting",
                          "note": "lexicon changed: voice re-synthesised with the new spellings "
-                                 "(narration text unchanged, no G2)"}),
-    ("voice.*", {"keys": ["voice"]}),
+                                 "(narration text unchanged, no confirmation)"}),
+    ("voice.*", {"dynamic": "voice_setting"}),
     ("motion.*", {"keys": ["motion"]}),
+    ("music.enabled", {"dynamic": "music"}),
     ("music.*", {"keys": ["mix"]}),
+    ("captions.enabled", {"dynamic": "captions"}),
+    ("captions.layout", {"dynamic": "layout"}),
     ("captions.burn_in", {"keys": ["checks"],
                           "note": "burn-in only changes the render, captions are not rewritten"}),
+    ("captions.band.*", {"keys": ["checks"]}),
     ("captions.*", {"keys": ["captions"]}),
     ("targets.lufs", {"keys": ["mix"]}),
     ("targets.true_peak", {"keys": ["mix"]}),
@@ -667,6 +748,52 @@ def render_engine(cfg):
     return "ffmpeg" if "remotion" in ((cfg.get("install") or {}).get("declined") or []) else "remotion"
 
 
+def voiced(cfg):
+    """False only when the user chose no voice (null = undecided, may still get one)."""
+    return (cfg.get("voice") or {}).get("engine") != "none"
+
+
+def text_rule(keys, cfg, text, band=False):
+    """Rule that re-runs `keys` and, when the text they need is missing, has it written first."""
+    pre = []
+    if not text.get("narration") or (band and not text.get("band")):
+        pre.append("scriptwriter")
+    src, tgt = cfg.get("language"), cfg["voice"]["language"]
+    # new source text makes an existing translation stale
+    if src and src != tgt and (pre or not text.get("translation") or (band and not text.get("translation_band"))):
+        pre.append("localizer")
+    if not pre:
+        return {"keys": keys}
+    return {"keys": keys, "pre": pre, "gates": ["text"]}
+
+
+def dynamic_rule(kind, a, b, new, text):
+    """Rule for the fields whose effect depends on the other decisions; None = nothing to re-run."""
+    cap = new.get("captions") or {}
+    step_band = cap.get("layout") == "step_band"
+    if kind == "voice":
+        if b == "none":
+            return None if a is None else {"keys": ["timeline"],
+                                           "note": "voice off: the existing voice-over is not used"}
+        return text_rule(["voice"], new, text)
+    if kind == "voice_setting":
+        return {"keys": ["voice"]} if voiced(new) else None
+    if kind == "music":
+        return {"keys": ["mix"]} if b or voiced(new) else {"keys": ["checks"]}
+    if kind == "captions":
+        silent = [] if voiced(new) else ["timeline"]
+        if not b:
+            return {"keys": silent + ["checks"]}
+        return text_rule(silent + ["captions"], new, text, band=step_band)
+    assert kind == "layout"
+    if cap.get("enabled") is False:
+        return None
+    keys = ["captions"]
+    if "step_band" in (a, b) and not voiced(new):
+        keys.append("timeline")
+    return text_rule(keys, new, text, band=True) if step_band else {"keys": keys}
+
+
 def flatten(cfg, prefix=""):
     out = {}
     for k, v in cfg.items():
@@ -678,8 +805,10 @@ def flatten(cfg, prefix=""):
     return out
 
 
-def compute_diff(old, new):
-    """old: snapshot config or None; new: effective config. Returns a result dict."""
+def compute_diff(old, new, text=None):
+    """old: snapshot config or None; new: effective config; text: what narration files exist
+    ({"narration", "band", "translation", "translation_band"}). Returns a result dict."""
+    text = text or {}
     res = {"baseline": old is not None, "changed": [], "pre": [], "gates": [],
            "rerun": [], "needs_user": False, "notes": []}
     if old is None:
@@ -695,6 +824,11 @@ def compute_diff(old, new):
             res["art_formats"] = {"added": [f for f in (b or []) if f not in (a or [])],
                                   "removed": [f for f in (a or []) if f not in (b or [])]}
         rule = lookup_rule(path)
+        if path in DECISIONS and (a is None or b is None):
+            note = ("%s: first decision, nothing to re-run" % path if a is None
+                    else "%s is undecided again: ask at its stage" % path)
+            res["notes"].append(note)
+            continue
         if rule.get("dynamic") == "localization":
             lpre = localization_pre(path, old, new)
             src, tgt = new.get("language") or new["voice"]["language"], new["voice"]["language"]
@@ -704,8 +838,13 @@ def compute_diff(old, new):
                 if note not in res["notes"]:
                     res["notes"].append(note)
                 continue
-            rule = {"pre": lpre, "gates": ["G2"], "keys": ["art", "voice"],
-                    "needs_user": True}
+            if voiced(new):
+                text_keys = ["voice"]
+            elif (new.get("captions") or {}).get("enabled") is False:
+                text_keys = []  # no voice, no captions: only the art has text
+            else:
+                text_keys = ["timeline", "captions"]  # silent timing is the reading time
+            rule = {"pre": lpre, "gates": ["text"], "keys": ["art"] + text_keys, "needs_user": True}
         elif rule.get("dynamic") == "engine":
             eo, en = render_engine(old), render_engine(new)
             if eo == en:
@@ -715,6 +854,13 @@ def compute_diff(old, new):
                 continue
             rule = {"keys": ["motion"],
                     "note": "render engine changed (%s -> %s): motion re-planned for the engine" % (eo, en)}
+        elif rule.get("dynamic"):
+            note = rule.get("note")
+            rule = dynamic_rule(rule["dynamic"], a, b, new, text)
+            if rule is None:
+                continue
+            if note:
+                rule["note"] = note
         if rule.get("all"):
             keys.update(project.RUN_ORDER)
         for k in rule.get("keys", []):
@@ -824,8 +970,10 @@ def cmd_init(args, path):
 
 def cmd_validate(args, path):
     cfg = load_config(path)
-    unset = [p for p in ("platform", "length_s", "motion.level") if flatten(cfg).get(p) is None]
+    unset = [p for p in ("platform", "length_s") + DECISIONS if flatten(cfg).get(p) is None]
     print("ok: %s%s" % (path, " (not set yet: %s)" % ", ".join(unset) if unset else ""))
+    for w in warnings(cfg):
+        print("warning: " + w)
     return 0
 
 
@@ -861,9 +1009,9 @@ def render_diff(res):
         out.append("  lexicon ~ %s: %s -> %s" % (j(t), j(v["old"]), j(v["new"])))
     for t, v in lex.get("removed", {}).items():
         out.append("  lexicon - %s (was %s)" % (j(t), j(v)))
+    gates = ["confirm the new text" if g == "text" else "reopens " + g for g in res["gates"]]
     if res["pre"]:
-        out.append("re-run first: %s (reopens %s)" % (", ".join(res["pre"]),
-                                                       ", ".join(res["gates"]) or "no gate"))
+        out.append("re-run first: %s (%s)" % (", ".join(res["pre"]), ", ".join(gates) or "no gate"))
     af = res.get("art_formats")
     if af:
         out.append("art ratios: +%s -%s" % (",".join(af["added"]) or "none", ",".join(af["removed"]) or "none"))
@@ -881,7 +1029,7 @@ def render_diff(res):
 
 def cmd_diff(args, path):
     new = load_config(path)
-    res = compute_diff(read_snapshot(path), new)
+    res = compute_diff(read_snapshot(path), new, text_state(path, new))
     if args.json:
         print(json.dumps(res, ensure_ascii=False, indent=2))
     else:
@@ -889,8 +1037,212 @@ def cmd_diff(args, path):
     return 0
 
 
+def text_state(path, cfg):
+    d = os.path.dirname(path)
+
+    def read(name):
+        try:
+            with open(os.path.join(d, name), "r", encoding="utf-8-sig") as f:
+                return f.read()
+        except (OSError, UnicodeDecodeError):
+            return None
+
+    def has_band(body):
+        return bool(body and re.search(r"(?im)^#+\s*band copy", body))
+
+    narration = read("narration.md")
+    translation = read("narration.%s.md" % cfg["voice"]["language"])
+    return {"narration": narration is not None, "band": has_band(narration),
+            "translation": translation is not None, "translation_band": has_band(translation)}
+
+
+# ------------------------------------------------------------------------- pending
+STAGES = ["content", "record", "captions", "voice", "effects", "music", "output"]
+STAGE_NOTES = {
+    "record": "no demo.yaml field: the RECORD confirmation is always asked",
+    "output": "no demo.yaml field: G3 approval of the finals",
+}
+
+
+def ask(field, question, options, recommended, hint):
+    return {"field": field, "question": question, "options": options,
+            "recommended": recommended, "hint": hint}
+
+
+def choices(path, values):
+    return [{"value": v, "set": {path: v}} for v in values]
+
+
+def caption_choice(value, enabled, burn_in=None, layout=None):
+    st = {"captions.enabled": enabled}
+    if enabled:
+        st.update({"captions.burn_in": burn_in, "captions.layout": layout})
+    return {"value": value, "set": st}
+
+
+def pending_fields(stage, cfg, raw):
+    """The undecided fields of one stage."""
+    out = []
+    voice, cap, music = cfg["voice"], cfg["captions"], cfg["music"]
+    lang_set = "language" in ((raw.get("voice") or {}))
+    cap_raw = raw.get("captions") or {}
+    lang = ask("voice.language", "Language of captions and voice", [], voice["language"],
+               "a language code; when the app UI is in another language also set `language`")
+    if stage == "content":
+        if cfg["platform"] is None:
+            out.append(ask("platform", "Where does the app run?",
+                           choices("platform", ["web", "desktop", "android", "ios"]), None,
+                           "recommend from the request or the project files"))
+        if cfg["length_s"] is None:
+            out.append(ask("length_s", "Approximate length in seconds", choices("length_s", [60, 90, 120, 30]),
+                           60, "one job, one outcome (demo-storytelling length budgets)"))
+    elif stage == "captions":
+        forms = [caption_choice("overlay", True, True, "overlay"),
+                 caption_choice("step_band", True, True, "step_band"),
+                 caption_choice("band", True, True, "band"),
+                 caption_choice("sidecar", True, False, "overlay")]
+        if render_engine(cfg) == "ffmpeg":
+            forms.pop(1)  # step_band needs Remotion
+        hint = ("overlay: burned over the picture, readable when muted; step_band: a band naming each "
+                "step, suits a video without voice; band: captions under the picture; sidecar: "
+                ".vtt/.srt only")
+        no_form = cap["enabled"] and "burn_in" not in cap_raw and "layout" not in cap_raw
+        if cap["enabled"] is None:
+            out.append(ask("captions.enabled", "Text on screen?",
+                           forms + [caption_choice("none", False)], "overlay", hint))
+        elif no_form:
+            out.append(ask("captions.layout", "Captions in which form?", forms, "overlay", hint))
+        step_band = cap["enabled"] and cap["layout"] == "step_band"
+        if "band" not in cap_raw and (cap["enabled"] is None or no_form or step_band):
+            out.append(ask("captions.band", "Step band colours (only for step_band)", [],
+                           dict(cap["band"]), "captions.band.accent / from / to, hex"))
+        if cap["enabled"] is not False and not lang_set:
+            out.append(lang)
+    elif stage == "voice":
+        engine = voice["engine"]
+        if engine is None:
+            out.append(ask("voice.engine", "Voice-over, and with which engine?",
+                           choices("voice.engine", ["edge", "none", "recorded", "kokoro", "elevenlabs"]),
+                           "edge", "edge: free, online; none: no voice; recorded: your own WAVs; "
+                                   "kokoro: offline, ~2 GB; elevenlabs: paid, ELEVENLABS_API_KEY"))
+        if (voice["name"] is None and (engine is None or engine in TTS_ENGINES)) \
+                or not voice_fits(engine, voice["name"]):
+            out.append(ask("voice.name", "Which voice and speaking rate?", [], None,
+                           "after the engine: the user listens to 2-3 samples, then voice and "
+                           "voice.rate; pronunciation comes as voice.lexicon proposals"))
+        if not lang_set and engine != "none":
+            out.append(lang)
+    elif stage == "effects":
+        if cfg["motion"]["level"] is None:
+            out.append(ask("motion.level", "Motion effects level", choices("motion.level", ["basic", "cinematic", "none"]),
+                           "basic", "basic: zoom to clicks, highlights, fades; cinematic: adds ripple, "
+                                    "callouts, animated titles (Remotion); none: straight cuts"))
+        inst = cfg["install"]
+        if "remotion" not in inst["approved"] + inst["declined"]:
+            out.append(ask("install", "Render engine", [
+                {"value": "remotion", "set": {"install.approved": "+remotion"}},
+                {"value": "ffmpeg", "set": {"install.declined": "+remotion"}},
+            ], "remotion", "remotion: every level (Node >= 18, installed when first needed); "
+                           "ffmpeg: none/basic only"))
+        if cfg["formats"] is None:
+            tall = cfg["platform"] in ("android", "ios")
+            opts = [["9:16"], ["16:9"], ["16:9", "9:16"], ["1:1"]]
+            hint = "portrait recording" if tall else "landscape recording"
+            if cap["enabled"] and cap["layout"] == "step_band":
+                hint += ". " + BAND_916
+            out.append(ask("formats", "Aspect ratios", choices("formats", opts),
+                           ["9:16"] if tall else ["16:9"], hint))
+        if voice["engine"] == "none" and cap["enabled"] is False and not lang_set:
+            out.append(ask("voice.language", "Language of on-screen titles and cards", [],
+                           voice["language"], lang["hint"]))
+    elif stage == "music":
+        if music["enabled"] is None:
+            out.append(ask("music.enabled", "Background music?",
+                           [{"value": "none", "set": {"music.enabled": False}},
+                            {"value": "file", "set": {"music.enabled": True}}],
+                           "none", "nothing is downloaded: music needs your own licensed file (music.file)"))
+        if music["enabled"] is not False and music["file"] is None:
+            out.append(ask("music.file", "Your music file (only with music)", [], None,
+                           "path inside the project; level: music.duck_db (default -20)"))
+    return out
+
+
+def cmd_pending(args, path):
+    cfg, raw = load_config(path), read_raw(path)
+    res = [{"stage": s, "ask": pending_fields(s, cfg, raw), "note": STAGE_NOTES.get(s)}
+           for s in ([args.stage] if args.stage else STAGES)]
+    if args.json:
+        print(json.dumps({"stages": res}, ensure_ascii=False, indent=2))
+        return 0
+    j = lambda v: json.dumps(v, ensure_ascii=False)  # noqa: E731
+    for r in res:
+        print("%s: %s" % (r["stage"], "nothing undecided" if not r["ask"] else
+                          "%d undecided" % len(r["ask"])))
+        if r["note"]:
+            print("  note: " + r["note"])
+        for a in r["ask"]:
+            print("  %s: %s" % (a["field"], a["question"]))
+            if a["options"]:
+                print("    options: " + ", ".join(
+                    v if isinstance(v, str) else j(v) for v in (o["value"] for o in a["options"])))
+            if a["recommended"] is not None:
+                print("    recommended: " + j(a["recommended"]))
+            print("    hint: " + a["hint"])
+    return 0
+
+
+# the file each pre agent writes: once it exists, a change that re-runs the agent must stay visible
+PRE_OUTPUT = {"app-scout": "app-map.md", "storyboarder": "storyboard.md", "scriptwriter": "narration.md",
+              "localizer": "narration.%s.md"}
+
+
+def already_made(path, cfg, res):
+    """What exists and would be out of date after the change in `res`."""
+    d = os.path.dirname(path)
+    pj = os.path.join(d, "project.json")
+    keys = project.read_project(pj)["_meta"]["keys"] if os.path.exists(pj) else {}
+    made = [r["key"] for r in res["rerun"] if r["key"] in keys]
+    for agent in res["pre"]:
+        name = PRE_OUTPUT[agent].replace("%s", cfg["voice"]["language"])
+        if os.path.exists(os.path.join(d, name)):
+            made.append(name)
+    return made
+
+
+def apply_fields(path, old, cfg, fields):
+    """Snapshot only `fields`, except a change that outdates something already made (diff keeps it)."""
+    def leaves(tree):  # the lexicon is one value: its terms may contain dots
+        flat = flatten(tree)
+        out = {k: v for k, v in flat.items() if not k.startswith("voice.lexicon.")}
+        out["voice.lexicon"] = tree["voice"]["lexicon"]
+        return out
+
+    new = leaves(cfg)
+    for field in fields:
+        hits = sorted(p for p in new if p == field or p.startswith(field + "."))
+        if not hits:
+            raise CliError(2, "unknown field %r (e.g. voice.name, captions)" % field)
+        for p in hits:
+            if new[p] == leaves(old)[p]:
+                continue
+            candidate = copy.deepcopy(old)
+            node, parts = candidate, p.split(".")
+            for part in parts[:-1]:
+                node = node[part]
+            node[parts[-1]] = copy.deepcopy(new[p])
+            made = already_made(path, candidate, compute_diff(old, candidate, text_state(path, candidate)))
+            if made:
+                print("kept for diff: %s (%s exists)" % (p, ", ".join(made)))
+            else:
+                old = candidate
+    return old
+
+
 def cmd_apply(args, path):
     cfg = load_config(path)
+    old = read_snapshot(path) if args.field else None
+    if old is not None:
+        cfg = apply_fields(path, old, cfg, args.field)
     atomic_write_json(snapshot_path(path), {
         "schema": SNAPSHOT_SCHEMA,
         "applied": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -926,7 +1278,13 @@ def build_parser():
     d = sub.add_parser("diff", parents=[common],
                        help="changes since the last applied snapshot and what to re-run")
     d.add_argument("--json", action="store_true", help="JSON output")
-    sub.add_parser("apply", parents=[common], help="validate and write the applied snapshot")
+    ap = sub.add_parser("apply", parents=[common], help="validate and write the applied snapshot")
+    ap.add_argument("--field", nargs="+", action="extend",
+                    help="snapshot only these newly decided fields (dotted path or section); "
+                         "a change to something already made stays in diff")
+    pe = sub.add_parser("pending", parents=[common], help="undecided fields of a stage, with options")
+    pe.add_argument("--stage", choices=STAGES, default=None, help="default: every stage")
+    pe.add_argument("--json", action="store_true", help="JSON output")
     al = sub.add_parser("apply-lexicon", parents=[common],
                         help="print TTS input with voice.lexicon applied (text, file or stdin)")
     src = al.add_mutually_exclusive_group()
@@ -944,7 +1302,8 @@ def main(argv=None):
             pass
     args = build_parser().parse_args(argv)
     handlers = {"init": cmd_init, "validate": cmd_validate, "get": cmd_get,
-                "diff": cmd_diff, "apply": cmd_apply, "apply-lexicon": cmd_apply_lexicon}
+                "diff": cmd_diff, "apply": cmd_apply, "apply-lexicon": cmd_apply_lexicon,
+                "pending": cmd_pending}
     try:
         return handlers[args.cmd](args, config_path(args))
     except CliError as e:

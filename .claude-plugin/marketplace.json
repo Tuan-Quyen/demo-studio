@@ -1,7 +1,7 @@
 {
   "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
   "name": "demo-record-teams",
-  "description": "Plugins that turn a product into a narrated, captioned, privacy-safe demo video.",
+  "description": "Plugins that turn a product into a privacy-safe demo video, with voice-over and captions as you choose.",
   "owner": {
     "name": "ctuanquyen97"
   },

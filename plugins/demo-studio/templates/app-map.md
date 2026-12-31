@@ -11,7 +11,7 @@ login: <how to reach a signed-in state, test account notes; never store password
 ## Screens
 - <screen>: <purpose, key elements>
 
-## Sensitive elements (must be marked and blurred)
+## Sensitive elements (only what the user asked to hide: marked and blurred; else none)
 | Screen | Element | Selector | Kind (email, name, amount, token, other) |
 |---|---|---|---|
 | <screen> | <element> | <selector> | <kind> |
