@@ -1,6 +1,6 @@
 ---
 name: run-kits
-description: Runbook for the demo-studio team — roster (agent, job, writes, model), the pipeline commands and their gates, the scene-automator/capture-operator boundary, how to write a brief, the handoff format, the .demo/ workspace and project.json keys, /fix routing, toolkit install approval, and resume rules. Load it when running a pipeline, writing a brief, reading a handoff, or when the user asks what the team or a command does.
+description: "Runbook of the demo-studio team: roster, pipelines, gates, briefs, handoffs, /fix routing and resume. Load when running a pipeline, writing a brief, reading a handoff, or explaining the team or a command."
 ---
 
 # demo-studio run-kits

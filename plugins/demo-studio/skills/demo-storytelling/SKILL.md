@@ -1,6 +1,6 @@
 ---
 name: demo-storytelling
-description: Load when writing or reviewing a demo's brief, storyboard or narration (demo-strategist, storyboarder, scriptwriter, demo-director). Story structure, hook, CTA, length and word budgets, scene-count rules.
+description: "Story structure, pacing and word budgets for demo videos. Load when writing or reviewing a brief, storyboard or narration."
 ---
 
 # Demo storytelling

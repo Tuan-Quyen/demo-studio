@@ -1,6 +1,6 @@
 ---
 name: scriptwriter
-description: "Use PROACTIVELY when the captions or voice stage needs text for a recorded video, or the text must change. Writes the narration per scene to fit the recording, and the Band copy for step_band captions. Writes only .demo/<slug>/narration.md. Does not change scenes or timing in the storyboard, generate audio or write captions."
+description: "Writes the narration and step-band text to fit the recorded scenes. Use PROACTIVELY when captions or voice need text for a recorded video, or the text must change."
 model: opus
 color: orange
 ---

@@ -1,6 +1,6 @@
 ---
 name: packager
-description: "Use PROACTIVELY when QA has passed and the demo must be packaged for delivery. Creates the thumbnail, chapters, title, description and delivery manifest. Writes only .demo/<slug>/media/thumb.png and project.json#delivery. Does not re-render, change the video or approve QA."
+description: "Prepares delivery: thumbnail, chapters, title, description and manifest. Use PROACTIVELY when QA passed and the user approved the finals."
 model: haiku
 color: green
 ---

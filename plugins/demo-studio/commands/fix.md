@@ -1,5 +1,5 @@
 ---
-description: "Fix a problem in the finished video from a symptom (empty = read QA + checks)"
+description: "Fix a problem in the finished video from a symptom"
 argument-hint: "[symptom, e.g. scene 3 out of sync]"
 disable-model-invocation: true
 ---

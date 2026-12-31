@@ -1,6 +1,6 @@
 ---
 name: sound-mixer
-description: "Use PROACTIVELY when voice-over or music changed and the audio mix must be set. Mixes the voice and the user's music, sets ducking and loudness targets (from demo.yaml, default -14 LUFS, -1 dBTP) and checks them with a quick audio-only render. Writes only project.json#mix. Does not record or edit voice-over, write narration or render the video."
+description: "Mixes voice-over and music with ducking and loudness targets. Use PROACTIVELY when voice-over or music changed, or the levels are wrong."
 model: haiku
 color: green
 ---

@@ -1,6 +1,6 @@
 ---
 name: storyboarder
-description: "Use PROACTIVELY when a brief is approved and no storyboard exists, or scenes must be re-planned. Splits the demo into scenes and shots: on-screen action, camera intent, duration. Writes only .demo/<slug>/storyboard.md. Does not write narration, selectors or code, or record anything."
+description: "Splits the demo into scenes and shots with on-screen action, camera intent and duration. Use PROACTIVELY when a brief is approved and has no storyboard, or scenes must be re-planned."
 model: opus
 color: orange
 ---

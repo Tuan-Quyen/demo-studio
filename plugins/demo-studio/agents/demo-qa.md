@@ -1,6 +1,6 @@
 ---
 name: demo-qa
-description: "Use PROACTIVELY when a render finished or the user asks to review an existing demo video (video mode), or when key art passed the privacy audit (art mode). Video mode reviews what machines cannot measure (spelling, broken UI, pacing, leftover PII) and writes qa.md. Art mode checks art PNGs and SVGs against Q1-Q10 and writes qa-art.md. Gives PASS or FAIL. Does not fix defects, change keys or re-render."
+description: "Reviews a rendered video or key art for what machines cannot measure and gives PASS or FAIL. Use PROACTIVELY when a render finished, key art passed the privacy audit, or the user asks to review a demo video."
 model: inherit
 color: red
 ---

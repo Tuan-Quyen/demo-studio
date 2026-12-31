@@ -1,6 +1,6 @@
 ---
 name: app-scout
-description: "Use PROACTIVELY when the flows to film are not mapped yet or the app changed. Explores the app (or, in docs mode, reads its feature docs and string files), detects the platform, maps flows, screens and selectors. Writes only .demo/<slug>/app-map.md. Does not write scenes, narration or automation scripts, or fabricate data to hide real data."
+description: "Explores the app or its feature docs and maps flows, screens and selectors. Use PROACTIVELY when the flows to film are not mapped yet or the app changed."
 model: inherit
 color: cyan
 ---

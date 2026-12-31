@@ -1,5 +1,5 @@
 ---
-description: "Make marketing images (SVG + PNG) from a source doc, privacy-audited and QA-checked, then place them in the repo"
+description: "Make marketing images (SVG + PNG) from a source doc and place them in the repo"
 argument-hint: "<source doc, e.g. README.md>"
 disable-model-invocation: true
 ---

@@ -1,6 +1,6 @@
 ---
 name: privacy
-description: "Use PROACTIVELY when raw clips exist that have not been blurred, sensitive data still shows in a render, or key art (project.json#art) was written or changed and has no current audit. Blur mode decides the blur regions over time and checks each with a preview frame (writes project.json#blur). Art audit mode only checks art against P1-P5 and reports (writes project.json#privacy). Does not create fake data, replace content, edit art or export a video."
+description: "Plans the blur for what the user asked to hide in recordings, and audits key art for private data. Use PROACTIVELY when clips hold something to hide, private data shows in a render, or key art was made or changed."
 model: haiku
 color: red
 ---

@@ -1,6 +1,6 @@
 ---
 name: demo-director
-description: "Use PROACTIVELY when any request to make, fix, re-record, re-voice, cut or review a demo video, or to check demo production status. Classifies the request, picks the pipeline, briefs the specialist agents, asks each stage's choices when that stage starts, gates the user at G1/G2/G3 (and GA for standalone art) and keeps the resume point. Writes only .demo/STATE.md and the style picker page (.demo/artifact_design/), plus the placement of approved art into the repo after gate GA. Does not do the specialists' work (scripts, recordings, edits, renders) or install tools itself."
+description: "Runs the demo-video team: picks the pipeline, briefs the specialists and asks the user at each stage and gate. Use PROACTIVELY for any request to make, fix, re-record, re-voice, cut or review a demo video, or to check its status."
 model: opus
 color: purple
 ---

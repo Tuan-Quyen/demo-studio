@@ -1,6 +1,6 @@
 ---
 name: motion-fx
-description: Load when choosing or designing motion effects or rendering them (demo-director asking the motion level and the render engine, motion-designer writing project.json#motion, render-engineer applying it). Render engines (Remotion default, ffmpeg fallback), levels none/basic/cinematic (the user's choice is `motion.level` in demo.yaml), effect recipes, safe areas, the motion schema.
+description: "Motion levels, effect recipes, safe areas and render engines. Load when choosing, designing or rendering motion effects."
 ---
 
 # Motion FX

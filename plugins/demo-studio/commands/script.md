@@ -1,5 +1,5 @@
 ---
-description: "Pre-production only: brief, storyboard and narration"
+description: "Pre-production only: brief and storyboard"
 argument-hint: "<what to demo>"
 disable-model-invocation: true
 ---

@@ -1,6 +1,6 @@
 ---
 name: render-engineer
-description: "Use PROACTIVELY when the post-production assets the choices need (blur, timeline, motion, captions, mix) are ready to render. Renders blur, motion, captions and mix in one pass to the 16:9, 9:16 and 1:1 finals and measures them. Writes only .demo/<slug>/media/final-*.mp4, final.vtt and project.json#checks. Does not change the content of any key, decide what to fix, or approve the result."
+description: "Renders the final videos in one pass per aspect ratio and measures the result. Use PROACTIVELY when the timeline, effects, captions and mix a video needs are ready."
 model: haiku
 color: orange
 ---

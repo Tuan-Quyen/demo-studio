@@ -1,6 +1,6 @@
 ---
 name: art-designer
-description: "Use PROACTIVELY when a demo needs marketing images: title/end cards, thumbnail art, hero and social images for a video run, or hero, pipeline, roster and social images from a source doc (standalone). Writes static SVGs and their PNGs and project.json#art. Writes only .demo/<slug>/art/ and project.json#art. Does not audit privacy, run QA, build media/thumb.png, edit the video or copy files into the repo."
+description: "Designs marketing images as SVG and PNG: title and end cards, thumbnail art, hero, social, pipeline and roster images. Use PROACTIVELY when a demo video or a doc needs them, or their look must change."
 model: inherit
 color: pink
 ---

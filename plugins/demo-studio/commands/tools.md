@@ -1,5 +1,5 @@
 ---
-description: "Show or install the toolkit by feature or by pipeline stage; always asks before installing"
+description: "Show or install the toolkit; always asks before installing"
 argument-hint: "[features, e.g. capture,blur | stage, e.g. voice]"
 disable-model-invocation: true
 ---

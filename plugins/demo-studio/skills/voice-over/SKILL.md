@@ -1,6 +1,6 @@
 ---
 name: voice-over
-description: Load when choosing a voice engine or voice, setting `voice` in demo.yaml, generating or measuring voice-over, fixing pronunciation (lexicon) or pacing, or when the user records their own voice (voice-producer, demo-director, scriptwriter). Engines, voice choice, lexicon, natural speech rates, `[pause]`, own-voice recording, VO output and sync consequences.
+description: "Voice engines, voice choice, pronunciation, pacing and own-voice recording. Load when choosing a voice, or making or fixing voice-over."
 ---
 
 # Voice-over

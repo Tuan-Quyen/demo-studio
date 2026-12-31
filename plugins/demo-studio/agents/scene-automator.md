@@ -1,6 +1,6 @@
 ---
 name: scene-automator
-description: "Use PROACTIVELY when an approved storyboard needs its scenes automated, or a scene script or flow step fails. Android: writes flow.json; other platforms: action-only scene scripts with mark() calls; natural pace, no voice timing; dry-runs them. Writes only .demo/<slug>/flow.json, .demo/<slug>/scenes.<platform>.*, .demo/<slug>/demo_ctx.py and (android/ios) .demo/<slug>/mobile_driver.py. Does not start or stop recording, set fps or resolution, or run the real capture."
+description: "Turns the storyboard into automated scenes (flow.json on Android, scripts elsewhere) and rehearses them. Use PROACTIVELY when an approved storyboard needs automating, or a scene step or selector fails."
 model: inherit
 color: yellow
 ---

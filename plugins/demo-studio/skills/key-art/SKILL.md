@@ -1,6 +1,6 @@
 ---
 name: key-art
-description: "Load when making or checking marketing images (art-designer writing SVG + PNG key art, privacy auditing art, demo-qa verifying art). The single home of the visual rules for title/end cards, thumbnail art, hero, social, pipeline and roster images: composition, typography, color, formats and sizes, SVG craft for `render.mjs --art`, the chibi role characters used in every style, the style catalogue, and the one check list P1-P5 / Q1-Q10."
+description: "Visual rules, styles, characters and checks for marketing images. Load when making, auditing or checking title cards, thumbnails, hero, social, pipeline or roster images, or asking their style."
 ---
 
 # Key art

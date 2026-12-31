@@ -1,6 +1,6 @@
 ---
 name: platform-automation
-description: Load when writing, dry-running or recording scene scripts (scene-automator, capture-operator) or when checking `platform` from demo.yaml. Holds the shared mark() contract, natural-pace rule, dry-run rule, failure classes and recorder-adapter duties. Then load ONLY references/<platform>.md for the `platform` value in demo.yaml.
+description: "How to script, rehearse and record scenes on web, desktop, Android and iOS. Load when writing, dry-running or recording scenes, or mapping an app."
 ---
 
 # Platform automation (shared contract)

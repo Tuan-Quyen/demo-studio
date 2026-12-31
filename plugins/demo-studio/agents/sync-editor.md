@@ -1,6 +1,6 @@
 ---
 name: sync-editor
-description: "Use PROACTIVELY when new clips or new voice-over must be aligned on a timeline, or audio and video drift. Fits raw clips to the voice-over, or to the storyboard timing without voice, on a timeline: pad, trim, cut and change speed. Writes only project.json#timeline. Does not apply effects, change narration text or render the final file."
+description: "Fits the raw clips to the voice-over or storyboard timing on one timeline: pad, trim, cut, change speed. Use PROACTIVELY when new clips or voice-over must be aligned, or audio and video drift."
 model: inherit
 color: magenta
 ---

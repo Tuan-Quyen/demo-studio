@@ -1,6 +1,6 @@
 ---
 name: caption-writer
-description: "Use PROACTIVELY when voice-over changed or captions are missing, misspelled or off sync. Builds subtitles or step-band cues, timed to the voice-over or, without one, to the on-screen steps. Writes only project.json#captions. Does not write narration, edit audio or burn captions into the video."
+description: "Builds subtitles or step-band cues timed to the voice-over or the on-screen steps. Use PROACTIVELY when captions are missing, misspelled or off sync, or the voice-over changed."
 model: haiku
 color: cyan
 ---

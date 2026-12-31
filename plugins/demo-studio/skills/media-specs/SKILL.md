@@ -1,6 +1,6 @@
 ---
 name: media-specs
-description: Load when encoding, mixing, captioning, blurring, verifying a demo render or recording key art (voice-producer, privacy, caption-writer, sound-mixer, render-engineer, demo-qa, art-designer, packager). Encode specs, loudness, caption rules, file naming, the default render-check thresholds (the user's values live in demo.yaml) and measuring commands, the time mapping and speed rules (sync-editor, motion-designer), plus the #events #voice #timeline #blur #mix #captions #checks #art #privacy #delivery schemas.
+description: "Encode, loudness, caption, timing and check specs, plus every project.json schema. Load when writing a project.json key, or encoding, mixing, captioning, blurring, rendering or checking a demo."
 ---
 
 # Media specs

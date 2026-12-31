@@ -1,6 +1,6 @@
 ---
 name: voice-producer
-description: "Use PROACTIVELY when the voice stage needs voice samples to choose from, or confirmed narration must become voice-over. Makes samples, generates the TTS voice-over per scene and measures durations. Writes only .demo/<slug>/media/sNN.vo.wav and project.json#voice. Does not edit narration text, trim to video or mix music."
+description: "Makes voice samples and generates the voice-over per scene from the confirmed text. Use PROACTIVELY when a voice must be chosen, or narration is confirmed or changed."
 model: haiku
 color: green
 ---

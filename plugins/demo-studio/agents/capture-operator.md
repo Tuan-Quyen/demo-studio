@@ -1,6 +1,6 @@
 ---
 name: capture-operator
-description: "Use PROACTIVELY when a flow.json or scene scripts have passed dry-run and must be recorded, or a scene must be re-shot. Records them unmodified (flow_run.py or the platform recorder), collects markers and saves raw clips. Writes only .demo/<slug>/media/*.raw.* and project.json#events. Does not edit or fix flows or scripts, or edit audio and video."
+description: "Records the rehearsed scenes unmodified and saves raw clips with their event markers. Use PROACTIVELY when scenes passed their dry run and must be recorded, or a scene must be re-shot."
 model: haiku
 color: red
 ---
