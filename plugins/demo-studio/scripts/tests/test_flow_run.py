@@ -395,6 +395,138 @@ class Rehearsal(Base):
         self.assertEqual(self.sends(), 1)
 
 
+class RowSwipe(Base):
+    """A lookup that swipes sideways inside a row is as risky as `do: scroll` left/right."""
+
+    def step(self, do="tap", **kw):
+        return dict({"id": "more", "scene": "s01", "do": do, "target": {"text": "More"}, "scroll": "left",
+                     "in": {"text": "Row A"}}, **kw)
+
+    def row_flow(self, more=True, **kw):
+        title = el("Invoices", (10, 70, 100, 20), "View", clickable=False)
+        row = el("Row A", (10, 200, 190, 40), "View", clickable=False)
+        self.d.screens["home"] = [title, row]
+        self.d.screens["shown"] = [title, row] + ([el("More", (60, 200, 60, 40))] if more else [])
+        self.d.moves[("home", "swipe")] = "shown"
+        return flow(steps=[self.step(**kw)])
+
+    def swipes(self):
+        return sum(1 for a in self.d.actions if a[0] == "swipe")
+
+    def test_lookup_swipe_in_a_row_needs_danger(self):
+        for do in ("tap", "scroll_to"):
+            for way in ("left", "right"):
+                self.assertEqual(self.go(flow(steps=[self.step(do, scroll=way)]), "check"), 2, do + way)
+                self.assertIn("a horizontal swipe on a list row can delete or archive it: declare danger",
+                              self.err)
+            self.assertEqual(self.go(flow(steps=[self.step(do, danger="none")]), "check"), 2)
+            self.assertIn("why", self.err)
+            self.assertEqual(self.go(flow(steps=[self.step(do, danger="none", why="chips")]), "check"), 0, self.err)
+
+    def test_other_lookups_are_not_flagged(self):
+        no_in = self.step()
+        del no_in["in"]
+        for step in (no_in, self.step(scroll="down"), self.step(target={"xy": [50, 220]})):
+            self.assertEqual(self.go(flow(steps=[step]), "check"), 0, self.err)
+
+    def test_danger_word_and_row_swipe_give_one_message(self):
+        self.assertEqual(self.go(flow(steps=[self.step(target={"text": "Delete"})]), "check"), 2)
+        self.assertEqual(self.err.count("declare danger"), 1, self.err)
+
+    def test_stops_before_the_lookup_swipes(self):
+        f = self.row_flow(danger="delete")
+        self.assertEqual(self.go(f, "run", "--fast"), 0, self.err)
+        self.assertIn("not rehearsed: more", self.out)
+        self.assertEqual(self.go(f, "run", "--record", "--fast"), 2)
+        self.assertEqual(self.d.actions, [])
+        self.assertEqual(self.go(f, "run", "--record", "--fast", "--approved", "more"), 0, self.err)
+        self.assertEqual(self.swipes(), 1)
+
+    def test_a_lookup_swipe_counts_as_performed(self):
+        for do in ("tap", "scroll_to"):
+            self.setUp()
+            f = self.row_flow(more=False, do=do, danger="delete")  # swipes, then never finds it
+            self.assertEqual(self.go(f, "run", "--fast", "--rehearse-danger", "more"), 10, self.err)
+            self.assertGreater(self.swipes(), 0)
+            self.assertEqual([x["id"] for x in self.json("run", "performed.json")["performed"]], ["more"], do)
+            self.d.actions = []
+            self.assertEqual(self.go(f, "run", "--fast", "--rehearse-danger", "more"), 2)
+            self.assertIn("--repeat", self.err)
+            self.assertEqual(self.d.actions, [])
+
+    def test_vertical_lookup_swipe_is_not_performed(self):
+        f = self.row_flow(more=False, scroll="down", danger="delete")
+        self.assertEqual(self.go(f, "run", "--fast", "--rehearse-danger", "more"), 10, self.err)
+        self.assertGreater(self.swipes(), 0)
+        self.assertFalse(os.path.exists(self.path("run", "performed.json")))
+
+
+class BrokenVideo(FakeVideo):
+    """Like ffmpeg: the source stays. Conversion number `fail` leaves half a file and fails."""
+
+    def __init__(self, rec, fail, at="cfr"):
+        super().__init__(rec)
+        self.fail, self.at, self.n = fail, at, 0
+
+    def cfr(self, src, dst, min_s=0):
+        self.n += 1
+        shutil.copy(src, dst)
+        if self.at == "cfr" and self.n == self.fail:
+            with open(dst, "wb") as fh:
+                fh.write(b"half")
+            raise md.EnvError("ffmpeg exited 1")
+
+    def probe(self, path):
+        if self.at == "probe" and self.n == self.fail:
+            raise md.EnvError("ffprobe exited 1")
+        return {"w": W, "h": H, "fps": 30, "duration_ms": self.rec.durations["take-%d.raw.mp4" % self.n]}
+
+
+class FailedConversion(Base):
+    """The device copy is gone once pulled: a take that did not reach media/ is kept in run/."""
+
+    def record(self, fail, at="cfr"):
+        self.d.cur = "home"
+        self.video = BrokenVideo(self.rec, fail, at)
+        return self.go(flow(take_max_s=1), "run", "--record", "--fast")  # one take per scene
+
+    def files(self, folder, prefix):
+        return sorted(x for x in os.listdir(self.path(folder)) if x.startswith(prefix))
+
+    def test_first_take_fails_all_are_kept(self):
+        for at in ("cfr", "probe"):
+            self.setUp()
+            self.assertEqual(self.record(1, at), 20, self.err)
+            self.assertEqual(self.files("run", "aborted"), ["aborted-1.mp4", "aborted-2.mp4"], at)
+            self.assertEqual(self.read("run", "aborted-1.mp4"), "mp4")
+            self.assertEqual(self.files("media", "take-"), [])
+            detail = json.loads(self.err.strip().splitlines()[-1])["detail"]
+            self.assertIn("run/aborted-1.mp4", detail)
+            self.assertIn("run/aborted-2.mp4", detail)
+            self.assertNotIn("interrupted", self.err)
+
+    def test_later_take_fails_earlier_stays_in_media(self):
+        self.assertEqual(self.record(2), 20, self.err)
+        self.assertEqual(self.files("media", "take-"), ["take-1.raw.mp4"])
+        self.assertEqual(self.files("run", "aborted"), ["aborted-2.mp4"])
+
+    def test_a_second_failure_keeps_the_first_recording(self):
+        self.record(1)
+        self.write(os.path.join("run", "aborted-1.mp4"), "first")
+        self.record(1)
+        self.assertEqual(self.read("run", "aborted-1.mp4"), "first")
+        self.assertEqual(len(self.files("run", "aborted")), 4)
+
+    def test_interrupt_then_failed_conversion_keeps_one_copy(self):
+        def stop(text):
+            raise KeyboardInterrupt
+        self.d.type = stop
+        with self.assertRaises(KeyboardInterrupt):
+            self.record(1)
+        self.assertEqual(self.files("run", "aborted"), ["aborted-1.mp4", "aborted-2.mp4"])
+        self.assertEqual(self.files("media", "take-"), [])
+
+
 class Record(Base):
     def test_events_shape(self):
         self.assertEqual(self.go(flow(), "run", "--record"), 0, self.err)

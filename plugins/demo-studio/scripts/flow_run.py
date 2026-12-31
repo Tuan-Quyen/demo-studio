@@ -208,6 +208,16 @@ def consequential(step):
     return step.get("danger") not in (None, "none")
 
 
+def row_swipe(step):
+    """True when the step swipes sideways inside a row (`in`): itself or to find its target."""
+    do, target = step.get("do"), step.get("target")
+    if "in" not in step or do not in ("scroll", "tap", "scroll_to"):
+        return False
+    if do != "scroll" and isinstance(target, dict) and "xy" in target:
+        return False  # a fixed point is not looked up
+    return step.get("way" if do == "scroll" else "scroll") in ("left", "right")
+
+
 def _ids(value):
     return {x.strip() for x in (value or "").split(",") if x.strip()}
 
@@ -383,7 +393,7 @@ def check_flow(flow, base):
                 word = word and "target says %r" % word
             elif do == "key" and submits(s.get("key", "")):
                 word = "key %s can submit a form" % s["key"]
-            elif do == "scroll" and s.get("way") in ("left", "right") and "in" in s:
+            if not word and row_swipe(s):
                 word = "a horizontal swipe on a list row can delete or archive it"
             if word:
                 bad.append("%s: %s: declare danger (%s; none needs a why)" % (sid, word, "|".join(DANGERS)))
@@ -1104,7 +1114,8 @@ class Run:
         self.screen_step = self.step_id
         self.sens.action(self.step or {}, way)
         s = self.step or {}
-        if consequential(s) and (kind == s["do"] or s["do"] == "scroll" and kind == "swipe"):
+        lookup = kind == "swipe" and (s.get("do") == "scroll" or row_swipe(s))  # may already act on a row
+        if consequential(s) and (kind == s["do"] or lookup):
             self.note_performed()
         before = self.clock()
         call()
@@ -1233,14 +1244,16 @@ class Run:
         except FileNotFoundError:
             pass
 
-    def keep_aborted(self, put=shutil.move):
-        """The run did not finish: keep what was pulled from the device."""
-        for take in self.takes:
-            if os.path.exists(take["path"]):
-                name = "aborted-%d.mp4" % take["n"]
-                put(take["path"], os.path.join(self.out, name))
-                print("interrupted: the partial recording is kept at run/%s (not in events.json)" % name,
-                      file=sys.stderr)
+    def keep_aborted(self, put=shutil.move, takes=None, why="interrupted: the partial recording is kept"):
+        """Keep what was pulled from the device and did not reach media/, never over an earlier one."""
+        for take in self.takes if takes is None else takes:
+            if "kept" not in take and os.path.exists(take["path"]):
+                n = take["n"]
+                while os.path.exists(os.path.join(self.out, "aborted-%d.mp4" % n)):
+                    n += 1
+                put(take["path"], os.path.join(self.out, "aborted-%d.mp4" % n))
+                take["kept"] = "run/aborted-%d.mp4" % n
+                print("%s at %s (not in events.json)" % (why, take["kept"]), file=sys.stderr)
 
     def take_stop(self):
         take, self.take = self.take, None
@@ -1693,14 +1706,20 @@ class Run:
         """Move the take to media/ as constant frame rate; probe it; estimate its offset."""
         rel = "media/take-%d.raw.mp4" % take["n"]
         path = os.path.join(self.dir, rel)
-        if self.video.available():
-            ends = [s["t1"] - take["zero"] for s in self.done if s["take"] is take]
-            self.video.cfr(take["path"], path, min_s=max(ends) + DEFAULT_SHIFT if ends else 0)
-        else:
-            shutil.move(take["path"], path)
-            print("no ffmpeg: %s keeps its variable frame rate" % rel)
-        info = self.video.probe(path)
-        shift, confidence = self.offset(take, path)
+        try:
+            if self.video.available():
+                ends = [s["t1"] - take["zero"] for s in self.done if s["take"] is take]
+                self.video.cfr(take["path"], path, min_s=max(ends) + DEFAULT_SHIFT if ends else 0)
+            else:
+                shutil.move(take["path"], path)
+                print("no ffmpeg: %s keeps its variable frame rate" % rel)
+            info = self.video.probe(path)
+            shift, confidence = self.offset(take, path)
+        except BaseException:
+            # the pulled take is still there: what was converted from it may be half written
+            if os.path.exists(take["path"]) and os.path.exists(path):
+                os.remove(path)
+            raise
         take.update(rel=rel, file=path, info=info, shift=shift, confidence=confidence)
         self.put({"event": "take", "n": take["n"], "file": rel, "shift_s": shift, "confidence": confidence})
 
@@ -1825,13 +1844,17 @@ class Run:
         try:
             if self.a.record and self.frame_w:
                 used = [s["take"] for s in self.done]
-                for take in self.takes:
-                    if not take.get("pulled"):
-                        continue
-                    if take in used:
-                        self.finish_take(take)
-                    else:  # no complete scene in it: keep the recording, unused
-                        shutil.move(take["path"], os.path.join(self.media, "take-%d.raw.mp4" % take["n"]))
+                left = [t for t in self.takes if t.get("pulled")]
+                try:
+                    while left:
+                        take = left[0]
+                        if take in used:
+                            self.finish_take(take)
+                        else:  # no complete scene in it: keep the recording, unused
+                            shutil.move(take["path"], os.path.join(self.media, "take-%d.raw.mp4" % take["n"]))
+                        left.pop(0)
+                finally:  # empty unless a take failed: it and the later ones must outlive run/tmp
+                    self.keep_aborted(takes=left, why="not saved to media/: the recording is kept")
                 if code and self.complete:  # (a stale scene found below is dropped by events())
                     events = self.events(self.base.get("events", {}), {s["id"] for s in self.done})
                 else:
@@ -1848,6 +1871,9 @@ class Run:
                     print("no ffmpeg: step sheet skipped")
         except (md.DriverError, OSError, ValueError) as e:
             detail = self.mask(str(e))
+            kept = [t["kept"] for t in self.takes if "kept" in t]
+            if kept:
+                detail += "; recording kept at %s" % ", ".join(kept)
             print("FAIL after the run: %s" % detail)
             self.fail_line("environment", "post", None, detail, None)
             code = code or 20
