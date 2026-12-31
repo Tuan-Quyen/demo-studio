@@ -1,6 +1,6 @@
 # Platform: web (Playwright, Python)
 
-Feature `capture` (playwright + chromium + ffmpeg). One browser context **per scene** so each scene is its own clip.
+Feature `capture` (playwright + chromium + ffmpeg). One browser context **per scene**, so each scene is its own clip.
 
 ## Automation (scene-automator)
 ```python
@@ -26,7 +26,9 @@ def s03(ctx):
     page.keyboard.type("Q4 retainer", delay=60); ctx.mark("key", None, "typed invoice title")
     page.get_by_text("Saved").wait_for(); ctx.pause()   # ready, then a short still moment
 ```
-Never call `scroll_into_view_if_needed()` on an element in a sticky/fixed header or footer: Chromium scrolls the page to the element's in-flow position (observed: 1801 -> 1435 px) and with CSS `scroll-behavior:smooth` it animates, so the clip shows a jump before the click. Prefer role/test-id locators. `locator.click()` teleports the pointer and the video has no cursor, so use `glide_click` and the overlay below.
+- Never call `scroll_into_view_if_needed()` on an element in a sticky/fixed header or footer: Chromium scrolls the page to its in-flow position (animated with CSS `scroll-behavior:smooth`), so the clip jumps before the click.
+- Prefer role/test-id locators.
+- Use `glide_click` and the cursor overlay below: `locator.click()` teleports the pointer and the video has no cursor.
 
 ## Recorder adapter (capture-operator)
 ```python
@@ -63,16 +65,23 @@ def record_scene(p, mod, sid, out, vo_ms=0, dry=False, approved=(), rehearse=(),
         browser.close()
     if vpath: shutil.move(vpath, out/f"media/{sid}.raw.webm")
 ```
-Then `ffprobe` the clip, record `w,h,fps,duration_ms,offset_ms` in `#events` (the video starts at page creation, so `offset_ms` covers `prepare`; confirm with a frame at `offset_ms` showing the start state). Login/consent/cookie banners: do them in a **setup** context outside the recording and reuse `storage_state` so the clip starts on the target screen.
+1. `ffprobe` the clip; record `w,h,fps,duration_ms,offset_ms` in `#events`.
+2. The video starts at page creation, so `offset_ms` covers `prepare`: confirm that a frame at `offset_ms` shows the start state.
+3. Do login, consent and cookie banners in a **setup** context outside the recording and reuse `storage_state`, so the clip starts on the target screen.
 
 ## bbox source
-`locator.bounding_box()` -> CSS px relative to the main frame viewport; `scale` converts to recorded pixels. Re-read it right before the click (layout shifts). Element inside iframes: check the box against the main-frame viewport (verify in dry-run).
+- `locator.bounding_box()` -> CSS px relative to the main frame viewport; `scale` converts to recorded pixels.
+- Re-read it right before the click (layout shifts).
+- Element inside iframes: check the box against the main-frame viewport (verify in dry-run).
 
 ## Pitfalls
-- `recordVideo` is capped at **25 fps** (all browsers) and **a `size` larger than the viewport does not scale**: the page is drawn 1:1 in the top-left of a grey canvas (a "crisp" clip with grey padding is a bug). So `size == viewport`, web raw = 25 fps, and render upscales without faking 60 fps (`media-specs` Encode). A bigger clip needs a bigger viewport (only if the app layout allows). `ffprobe` every clip and run the full-frame check.
-- Stop right after `ctx.end()`: no wait, screenshot, ffprobe or logging before `context.close()` (held tails of 1.5-2 s were recorded past `scene_end`; report `tail_ms` = clip duration - `offset_ms` - `scene_end` `t` per clip). capture-operator records the real `duration_ms` and compares it with `offset_ms` + `scene_end` `t`; sync-editor trims `out` to that as the fallback.
+- `recordVideo` is capped at **25 fps** (all browsers): web raw = 25 fps, and render upscales without faking 60 fps (`media-specs` Encode).
+- **A `size` larger than the viewport does not scale**: the page is drawn 1:1 in the top-left of a grey canvas (a bug). So `size == viewport`; a bigger clip needs a bigger viewport (only if the app layout allows).
+- `ffprobe` every clip and run the full-frame check.
+- Stop right after `ctx.end()`: no wait, screenshot, ffprobe or logging before `context.close()`. Report `tail_ms` = clip duration - `offset_ms` - `scene_end` `t` per clip.
+- capture-operator records the real `duration_ms` and compares it with `offset_ms` + `scene_end` `t`; sync-editor trims `out` to that as the fallback.
 - Video is empty if the context is not closed; a crash mid-scene loses the clip (environment error -> retry).
-- No cursor, no hover-only tooltips from OS: use the overlay; keep animations on (do not set `reduced_motion`) unless they jitter.
+- No cursor, no hover-only tooltips from OS: use the overlay. Keep animations on (do not set `reduced_motion`) unless they jitter.
 - Cookie banners, chat widgets, autofill prompts, update toasts: dismiss in setup or block via `add_init_script` CSS.
-- Real data on screen -> `ctx.sensitive` on every private element, including tab titles and URLs (hide the URL bar by recording page content only; headless has none).
+- Hiding on -> `ctx.sensitive` on every element to hide, including tab titles and URLs (hide the URL bar by recording page content only; headless has none).
 - Headless fonts differ from headed: keep one mode for all scenes.

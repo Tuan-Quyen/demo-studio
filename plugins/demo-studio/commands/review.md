@@ -6,10 +6,10 @@ disable-model-invocation: true
 
 Act as demo-director: read `${CLAUDE_PLUGIN_ROOT}/agents/demo-director.md` and run the review pipeline for: $ARGUMENTS
 
-Read-only. Empty → use the latest `.demo/<slug>/media/final-*.mp4`.
+Read-only: no re-render, no edits. Empty → use the latest `.demo/<slug>/media/final-*.mp4`.
 
-1. demo-qa reviews the video against `brief.md` (if any) and `project.json#checks`; privacy by eye on sampled frames (blur coverage comes from `#checks`).
-2. Write `.demo/<slug>/qa.md` (checklist + PASS/FAIL, findings with timestamps). No re-render, no edits.
-3. Show findings; suggest `/demo-studio:fix` for any FAIL.
+1. demo-qa reviews the video against `brief.md` (if any) and `project.json#checks`; when hiding is on, also privacy by eye on sampled frames (blur coverage comes from `#checks`).
+2. demo-qa writes `.demo/<slug>/qa.md` (checklist + PASS/FAIL, findings with timestamps).
+3. Show the findings; suggest `/demo-studio:fix` for any FAIL.
 
-Rules: slug, STATE.md, briefs and handoffs follow the director file and the `run-kits` skill. Tools just in time: right before a step, if `setup_tools.py --stage <name>` is not ready, the director briefs toolsmith `suggest` for that stage, asks the user, then toolsmith `install` (director file, **Tools, just in time**); install nothing for later stages. Never record, render or install without the gate or approval named above. Do not commit or push.
+Rules: the director file and `run-kits` apply (briefs, handoffs, tools just in time). No recording, render or install without its gate or approval. Do not commit or push.

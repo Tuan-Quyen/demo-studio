@@ -1,6 +1,6 @@
 # Brief: <title>
 
-Prose only. Video properties (platform, length, formats, voice, motion, music, captions, targets, privacy, installs) live in `demo.yaml`, not here.
+Prose only. Video properties live in `demo.yaml`, not here.
 
 - Slug: <slug>
 - Audience: <who watches, what they know>
