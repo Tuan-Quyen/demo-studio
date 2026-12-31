@@ -168,6 +168,11 @@ class Sel:
                 return found, tier
         return [], None
 
+    def at(self, els):
+        """The match `index` picks, or None."""
+        found = self.hits(els)[0]
+        return found[self.index] if len(found) > self.index else None
+
 
 def _numbers(v, n):
     return isinstance(v, list) and len(v) == n and all(
@@ -267,13 +272,23 @@ def check_flow(flow, base):
             bad.append("%s: %s" % (where, e))
             return None
 
+    def located(where, raw, index=True):
+        """A selector looked up on screen, where a point means nothing. index=False: every match counts."""
+        found = sel(where, raw)
+        if found and found.xy is not None:
+            bad.append("%s: xy is only a tap target" % where)
+        if found and found.index and not index:
+            bad.append("%s: index would be ignored here, every match counts" % where)
+        return found
+
     def public(where, holder):
         items = _many(holder, "public")
         for item in items:
             if not isinstance(item, dict) or set(item) != {"target", "why"} or not str(item.get("why", "")).strip():
                 bad.append("%s: public is a list of {target, why}" % where)
                 continue
-            found = None if isinstance(item["target"], list) else sel("%s.public" % where, item["target"])
+            found = (None if isinstance(item["target"], list)
+                     else located("%s.public" % where, item["target"], False))
             if isinstance(item["target"], list) or found and not (found.rx or found.id or found.cls):
                 bad.append("%s.public: the target is a selector with text, l10n, id or cls" % where)
             elif found and found.value and any(
@@ -284,7 +299,7 @@ def check_flow(flow, base):
     for k in sorted(set(pre) - {"first", "files", "gallery_images"}):
         bad.append("preflight: unknown key %r" % k)
     if "first" in pre:
-        sel("preflight.first", pre["first"])
+        located("preflight.first", pre["first"])
     steps, start = flow.get("steps"), flow.get("start") or []
     if not isinstance(steps, list) or not steps or not isinstance(start, list):
         return bad + ["steps must be a non-empty list (start: a list)"], strings
@@ -348,13 +363,15 @@ def check_flow(flow, base):
         if s.get("scroll", "down") not in ("down", "up", "left", "right", "none"):
             bad.append("%s: scroll must be down, up, left, right or none" % sid)
         target = sel("%s.target" % sid, s["target"]) if "target" in s else None
+        if target and target.xy is not None and target.index:
+            bad.append("%s.target: index would be ignored with xy" % sid)
         if "in" in s:
             row = sel("%s.in" % sid, s["in"])
             if row and (row.xy or not (row.rx or row.id or row.cls)):
                 bad.append("%s.in: a row selector needs text, l10n, id or cls, not xy" % sid)
         for k in ("expect", "gone", "empty"):
             for raw in _many(s, k):
-                sel("%s.%s" % (sid, k), raw)
+                located("%s.%s" % (sid, k), raw, k == "expect")
         measure = s.get("measure") or {}
         if not isinstance(measure, dict):
             bad.append("%s: measure is {name: selector or [x,y,w,h]}" % sid)
@@ -364,7 +381,7 @@ def check_flow(flow, base):
                 if not _numbers(raw, 4):
                     bad.append("%s.measure.%s: a box is [x,y,w,h]" % (sid, name))
             else:
-                sel("%s.measure.%s" % (sid, name), raw)
+                located("%s.measure.%s" % (sid, name), raw)
         public(sid, s)
         for item in _many(s, "sensitive"):
             if not isinstance(item, dict) or set(item) - {"part"} != {"label", "target"} or not item.get("label"):
@@ -379,7 +396,7 @@ def check_flow(flow, base):
                 if not _numbers(item["target"], 4):
                     bad.append("%s.sensitive: a box is [x,y,w,h]" % sid)
             else:
-                found = sel("%s.sensitive" % sid, item["target"])
+                found = located("%s.sensitive" % sid, item["target"], False)
                 if found and not (found.rx or found.id or found.cls):
                     bad.append("%s.sensitive: a selector needs text, l10n, id or cls (or give a box)" % sid)
         danger = s.get("danger")
@@ -1177,6 +1194,7 @@ class Run:
             return tuple(sel.xy), "xy", 0
         way, n, start, same = s.get("scroll", "down"), 0, self.clock(), None
         width = self.frame_w
+        once = consequential(s) and row_swipe(s)  # one approval: one swipe on the row
         while True:
             els = self.els()
             found, tier = sel.hits(els)
@@ -1186,11 +1204,14 @@ class Run:
                 # only the side the content comes in from can be clipped usefully
                 edge = (way == "left" and x + w >= width - 60 and w < width * .6) or (way == "right" and x <= 8)
                 stuck = same == [(e.label, e.text, e.rect) for e in els]  # the last swipe moved nothing
-                if not self.covered(el, els) and (stuck or not (edge and n < 6)):
+                if not self.covered(el, els) and (stuck or not (edge and n < 6) or once and n):
                     return el, tier, n
             elif self.clock() - start < min(2.5, timeout) and n == 0:
                 self.sleep(0.2)
                 continue
+            if once and n:
+                raise md.StepError("not found, or covered, after one row swipe %s: %s; a second swipe needs "
+                                   "its own approved step" % (way, sel))
             if way == "none":
                 if self.clock() - start > timeout:
                     raise md.StepError("not on screen: %s" % sel)
@@ -1208,10 +1229,10 @@ class Run:
             row = h // 2
             if "in" in s:
                 sel = self.sel(s["in"])
-                found = sel.hits(els)[0]
-                if len(found) <= sel.index:
+                found = sel.at(els)
+                if found is None:
                     raise md.StepError("row not on screen: %s" % sel)
-                row = found[sel.index].center[1]
+                row = found.center[1]
             a, b = int(w * .8), int(w * .8 - w * part * 1.6)
             a, b = (a, b) if way == "left" else (b, a)
             self.act("swipe", lambda: self.d.swipe(a, row, b, row, 500), way)
@@ -1394,7 +1415,7 @@ class Run:
         for key, want in (("expect", True), ("gone", False)):
             for raw in _many(s, key):
                 sel = self.sel(raw)
-                self.poll(lambda: bool(sel.hits(self.els())[0]) == want, started, limit,
+                self.poll(lambda: (sel.at(self.els()) is not None) == want, started, limit,
                           "%s failed: %s" % (key, sel))
         if s.get("window"):
             cmd = "dumpsys window windows | grep -E 'Window #|mCurrentFocus'"
@@ -1420,10 +1441,10 @@ class Run:
             if isinstance(raw, list):
                 box = raw
             else:
-                found = self.sel(raw).hits(els)[0]
-                if not found:
+                found = self.sel(raw).at(els)
+                if found is None:
                     raise md.StepError("measure %s: not on screen: %s" % (name, self.sel(raw)))
-                box = found[0].bbox
+                box = found.bbox
             if not self.sens.clamp(box):
                 raise md.StepError("measure %s: outside the screen: %s" % (name, box))
             row.setdefault("boxes", {})[name] = box
@@ -1472,7 +1493,7 @@ class Run:
         self.d.launch(self.f["app"], self.f.get("activity"))
         if "first" in p:
             sel, start = self.sel(p["first"]), self.clock()
-            while not sel.hits(self.els())[0]:
+            while sel.at(self.els()) is None:
                 if self.clock() - start > 30:
                     return "first screen not seen in 30 s: %s" % sel
                 self.sleep(0.5)

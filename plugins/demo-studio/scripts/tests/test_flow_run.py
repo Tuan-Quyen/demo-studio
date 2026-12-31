@@ -510,6 +510,98 @@ class Edge(Base):
         self.assertEqual(self.seek((0, 200, 60, 40), "right"), 1)
 
 
+class OneRowSwipe(Base):
+    """One approval covers one lookup swipe on a row; `danger: none` scrolls as before."""
+
+    def chain(self, last, danger="delete", do="tap", **kw):
+        """home -swipe-> mid (no target) -swipe-> shown (`last`)."""
+        title = el("Invoices", (10, 70, 100, 20), "View", clickable=False)
+        row = el("Row A", (10, 200, 190, 40), "View", clickable=False)
+        self.d.screens["home"] = [title, row]
+        self.d.screens["mid"] = [title, row, el("Half", (30, 300, 60, 40))]
+        self.d.screens["shown"] = [title, row, last]
+        self.d.moves.update({("home", "swipe"): "mid", ("mid", "swipe"): "shown"})
+        step = dict({"id": "more", "scene": "s01", "do": do, "target": {"text": "More"}, "scroll": "left",
+                     "in": {"text": "Row A"}, "danger": danger}, **kw)
+        if danger == "none":
+            step["why"] = "chips"
+        return flow(steps=[step])
+
+    def swipes(self):
+        return sum(1 for a in self.d.actions if a[0] == "swipe")
+
+    def rehearse(self, f):
+        return self.go(f, "run", "--fast", "--rehearse-danger", "more")
+
+    def test_a_second_swipe_is_refused(self):
+        for do in ("tap", "scroll_to"):
+            self.setUp()
+            f = self.chain(el("More", (60, 200, 60, 40)), do=do)
+            self.assertEqual(self.rehearse(f), 10, self.err)
+            self.assertEqual([a[0] for a in self.d.actions], ["swipe"], do)
+            self.assertIn("after one row swipe", self.err)
+
+    def test_one_swipe_then_the_tap(self):
+        for x in (60, 156):  # inside the screen, at the incoming edge
+            self.setUp()
+            f = self.chain(el("Archive", (60, 200, 60, 40)))
+            self.d.screens["mid"].append(el("More", (x, 200, 60, 40)))
+            self.assertEqual(self.rehearse(f), 0, self.err)
+            self.assertEqual([a[0] for a in self.d.actions], ["swipe", "tap"], x)
+
+    def test_danger_none_keeps_scrolling(self):
+        self.assertEqual(self.go(self.chain(el("More", (60, 200, 60, 40)), "none"), "run", "--fast"), 0,
+                         self.err)
+        self.assertEqual(self.swipes(), 2)
+
+
+class Indexed(Base):
+    """`index` picks that match or none, and `check` refuses one that would be ignored."""
+
+    def rows(self):
+        self.d.screens["home"] = [el("Invoices", (10, 70, 100, 20), "View", clickable=False),
+                                  el("Row", (10, 200, 190, 40)), el("Row", (10, 300, 190, 40))]
+
+    def step(self, **kw):
+        return flow(steps=[dict({"id": "a", "scene": "s01", "do": "wait", "timeout_ms": 500}, **kw)])
+
+    def test_measure_takes_the_indexed_match(self):
+        self.rows()
+        f = self.step(measure={"row": {"text": "Row", "index": 1}})
+        self.assertEqual(self.go(f, "run", "--record", "--fast"), 0, self.err)
+        self.assertEqual([m["bbox"] for m in self.markers("measure")], [[10, 300, 190, 40]])
+        self.setUp()
+        self.rows()
+        self.assertEqual(self.go(self.step(measure={"row": {"text": "Row", "index": 2}}), "run", "--fast"), 10)
+        self.assertIn("measure row: not on screen", self.err)
+
+    def test_expect_and_first_wait_for_the_indexed_match(self):
+        self.rows()
+        self.assertEqual(self.go(self.step(expect={"text": "Row", "index": 1}), "run", "--fast"), 0, self.err)
+        self.assertEqual(self.go(self.step(expect={"text": "Row", "index": 2}), "run", "--fast"), 10)
+        f = self.step()
+        f["preflight"] = {"first": {"text": "Row", "index": 2}}
+        self.assertEqual(self.go(f, "run", "--fast"), 20)
+
+    def test_an_ignored_index_is_refused(self):
+        sel = {"text": "Row", "index": 1}
+        for bad in (self.step(gone=sel), self.step(empty=sel),
+                    self.step(sensitive=[{"label": "n", "target": sel}]),
+                    self.step(public=[{"target": sel, "why": "demo"}]),
+                    self.step(do="tap", target={"xy": [50, 220], "index": 1})):
+            self.assertEqual(self.go(bad, "check"), 2, bad["steps"])
+            self.assertIn("index", self.err)
+
+    def test_a_point_is_only_a_target(self):
+        sel = {"xy": [50, 220]}
+        first = self.step()
+        first["preflight"] = {"first": sel}
+        for bad in (self.step(expect=sel), self.step(gone=sel), self.step(empty=sel),
+                    self.step(measure={"row": sel}), first):
+            self.assertEqual(self.go(bad, "check"), 2, bad)
+            self.assertIn("xy", self.err)
+
+
 class BrokenVideo(FakeVideo):
     """Like ffmpeg: the source stays. Conversion number `fail` leaves half a file and fails."""
 

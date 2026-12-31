@@ -61,8 +61,9 @@ Selectors:
 {"text": "literal"}                       // system UI, server data
 {"id": "new_invoice"}
 {"cls": "EditText"}
-{"xy": [540, 1210]}                       // last resort
+{"xy": [540, 1210]}                       // last resort, only as `target`
 // options: "index": 0, "match": "auto" (whole label, one line of it, or its start) | "exact" | "line" | "prefix" | "contains"
+// index picks one match in target, in, measure, expect, preflight.first; check rejects it in gone, empty, sensitive, public (every match counts)
 ```
 
 ## Danger
@@ -91,7 +92,7 @@ gửi, thanh toán, đặt, xóa, đăng, xác nhận, chuyển tiền, chuyển
 - Before a tap the runner checks again every element under the tap point (except near full-screen containers) and inside the target; a target with no readable text, description or id is refused.
 - Any declared `danger` turns that check off, also when declared only for the row swipe.
 - `danger: none` on an element with a danger word is printed by `check` and `run` and listed in `summary.json` `danger_none`: the director shows it to the user when asking to record.
-- With `danger` other than `none`, `times` stays 1: one approval, one input.
+- With `danger` other than `none`, `times` stays 1: one approval, one input. A row swipe during lookup also happens once: target still not there = step failure; a further swipe is its own approved `scroll` step.
 - While a share sheet or app chooser has the focus, **every** tap needs `danger`; the tap that opens it does not.
 - The ids in the flags come from the user through the director's brief. The author of the flow never approves it; nothing is stored in the file.
 - A `run` performs real actions: run one only as the brief allows.
